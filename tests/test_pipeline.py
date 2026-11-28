@@ -319,3 +319,15 @@ def test_spurious_foreign_amount_on_hryvnia_act_does_not_trigger_escalation(env)
     act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
     assert act.decision == Decision.APPROVED
     assert [c[0] for c in llm.calls] == [0]
+
+
+def test_reread_that_does_not_change_the_violation_stops_after_one_iteration(env):
+    src, tmp, reports, docs = env
+    ingest_reports(src, tmp, reports)
+    spec = d.ACTS["meta"]
+    llm = FakeLLM({0: [act_fields(spec, media_spend_orig=spec.media_spend)],          # зайве поле від Tier 0
+                   2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}},
+                       {"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}}]})
+    act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_meta_scan"], tmp / "out", doc_type=DocType.ACT)
+    assert act.decision == Decision.REJECTED and act.error_origin == "document"
+    assert [c[0] for c in llm.calls] == [0, 2]

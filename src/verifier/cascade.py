@@ -237,12 +237,13 @@ class CascadeRoutingSystem:
             self._emit(e, "route", f"Маршрут: {reason} → DeepReasoning_Tier2, ітерація {it}/{MAX_ITERATIONS}, "
                        f"конфліктний підграф G_err = {{{', '.join(targets)}}}")
             e.confidence.iterations = it
+            before = _violations(e)
             changed = self._reread(e, 2, targets, tokens)
             self._evaluate(e, f"після Tier 2, ітерація {it}")
             if not e.dag.critical_failures:
                 self._conclude(e, ErrorOrigin.READING)
                 break
-            if not changed:
+            if not changed or _violations(e) == before:  # перечитування не змінило самого порушення
                 self._conclude(e, ErrorOrigin.DOCUMENT)
                 break
             if it == MAX_ITERATIONS:
@@ -303,6 +304,11 @@ class CascadeRoutingSystem:
         else:
             e.decision = Decision.APPROVED
         return e.decision
+
+
+def _violations(e: ReportEntity) -> set[tuple[str, float | None]]:
+    """Відбиток критичних порушень: які правила і з якою нев'язкою."""
+    return {(r.rule_id, r.delta) for r in e.dag.critical_failures}
 
 
 def file_sha256(path: Path) -> str:

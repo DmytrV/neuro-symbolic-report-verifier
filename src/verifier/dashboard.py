@@ -12,6 +12,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from verifier.audit import EVENT_UA
+from verifier.cascade import TAU_HIGH, TAU_LOW
 from verifier.fmt import money
 from verifier.llm import TIERS
 from verifier.models import (
@@ -49,8 +51,10 @@ def decision_badge(row: dict) -> str:
 
 # ----------------------------------------------------------------------------- огляд
 def overview(src: Sources, rows: list[dict]) -> None:
-    reports = {r["platform"]: r for r in src.all("SELECT * FROM platform_reports")}
-    acts = {r["platform"]: r for r in src.all("SELECT * FROM registry WHERE doc_type='act'")}
+    reports = {r["platform"]: r for r in src.all(
+        "SELECT p.*, d.decision FROM platform_reports p LEFT JOIN documents d ON d.doc_id = p.doc_id")}
+    # останній за часом акт по кожному майданчику
+    acts = {r["platform"]: r for r in src.all("SELECT * FROM registry WHERE doc_type='act' ORDER BY updated_at")}
     c = st.columns(4)
     c[0].metric("Документів перевірено", len(rows))
     c[1].metric("Відхилено", sum(r["decision"] == "REJECTED" for r in rows))
@@ -65,12 +69,15 @@ def overview(src: Sources, rows: list[dict]) -> None:
         act = acts.get(p)
         table.append({
             "Майданчик": title,
+            "Звіт майданчика": (decision_label(Decision(rep["decision"]), DocType.PLATFORM_REPORT)
+                                if rep and rep["decision"] else "ще не надходив"),
             "Витрати (звіт)": f"{money(rep['spend'])} {rep['currency']}" if rep else "—",
             "Кліки": rep["clicks"] if rep else None,
             "Реєстрації (майданчик)": rep["conversions"] if rep else None,
             "Реєстрації (CRM)": crm if rep else None,
             "Розбіжність з CRM": f"{abs(rep['conversions'] - crm) / max(rep['conversions'], 1):.0%}" if rep else "—",
-            "Акт агенції": f"{act['doc_number']} · {act['status']}" if act else "ще не надходив",
+            "Акт агенції": (f"{act['doc_number']} · {decision_label(Decision(act['status']), DocType.ACT)}"
+                            if act else "ще не надходив"),
         })
     st.dataframe(pd.DataFrame(table), hide_index=True, use_container_width=True)
 
@@ -121,8 +128,10 @@ def details(entities: list[ReportEntity]) -> None:
     if not entities:
         st.info("Документів ще немає.")
         return
-    names = {f"{e.received_at[11:19]} · {e.source_file}": e for e in entities}
-    e = names[st.selectbox("Документ", list(names))]
+    names = {f"{e.received_at[11:19]} · {e.source_file} · {e.doc_id[-6:]}": e for e in entities}
+    if st.session_state.get("doc") not in names:  # перший показ або документ зник — беремо найновіший
+        st.session_state["doc"] = next(iter(names))
+    e = names[st.selectbox("Документ", list(names), key="doc")]
     c = st.columns(4)
     c[0].metric("Рішення", decision_label(e.decision, e.doc_type) if e.decision else "збій")
     c[1].metric("Score", f"{e.trust_score:.1f}")
@@ -130,14 +139,17 @@ def details(entities: list[ReportEntity]) -> None:
     c[3].metric("Найвищий рівень", f"Tier {e.confidence.max_tier}")
 
     st.markdown("**Зчитані поля** — впевненість S_conf і модель, що дала остаточне значення")
-    fields = [f for f in e.fields.values() if f.value is not None]
+    # зчитані поля + обов'язкові незчитані (S_conf = 0): саме через них документ міг піти на Tier 2
+    fields = [f for f in e.fields.values() if f.value is not None or f.confidence == 0.0]
     fig = go.Figure(go.Bar(
         x=[f.confidence for f in fields], y=[f.label for f in fields], orientation="h",
-        marker_color=[GREEN if f.confidence >= 0.92 else AMBER if f.confidence >= 0.75 else RED for f in fields],
-        text=[f"{f.value} · {TIERS[f.tier].title}" for f in fields], textposition="inside",
+        marker_color=[GREEN if f.confidence >= TAU_HIGH else AMBER if f.confidence >= TAU_LOW else RED
+                      for f in fields],
+        text=[f"{'не зчитано' if f.value is None else f.value} · {TIERS[f.tier].title}" for f in fields],
+        textposition="auto",
         hovertemplate="%{y}<br>S_conf = %{x:.3f}<extra></extra>"))
-    fig.add_vline(x=0.92, line_dash="dash", line_color=GREEN)
-    fig.add_vline(x=0.75, line_dash="dash", line_color=RED)
+    fig.add_vline(x=TAU_HIGH, line_dash="dash", line_color=GREEN)
+    fig.add_vline(x=TAU_LOW, line_dash="dash", line_color=RED)
     fig.update_layout(height=max(260, 24 * len(fields)), margin=dict(l=10, r=10, t=10, b=10),
                       xaxis=dict(range=[0, 1.01], title="S_conf"), yaxis=dict(autorange="reversed"))
     st.plotly_chart(fig, use_container_width=True)
@@ -150,7 +162,7 @@ def details(entities: list[ReportEntity]) -> None:
                  hide_index=True, use_container_width=True)
 
     st.markdown(f"**Журнал аудиту** — {len(e.audit)} записів, кожен зчеплений з попереднім через SHA-256")
-    st.dataframe(pd.DataFrame([{"#": a.seq, "Час": a.ts[11:23], "Подія": a.event, "Хто": a.actor,
+    st.dataframe(pd.DataFrame([{"#": a.seq, "Час": a.ts[11:23], "Подія": EVENT_UA.get(a.event, a.event), "Хто": a.actor,
                                 "prev_hash": a.prev_hash[:16] + "…", "hash": a.hash[:16] + "…"} for a in e.audit]),
                  hide_index=True, use_container_width=True, height=280)
 

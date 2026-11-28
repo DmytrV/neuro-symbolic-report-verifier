@@ -14,6 +14,12 @@ from .models import AuditTrailRecord, ReportEntity
 
 GENESIS = "0" * 64
 
+EVENT_UA = {
+    "received": "документ отримано", "parsed": "розбір на блоки", "model_call": "виклик моделі",
+    "field_extracted": "поле зчитано", "rule": "перевірка правила", "field_reread": "поле перечитано",
+    "self_correction": "висновок самокорекції", "decision": "рішення", "model_error": "збій моделі",
+}
+
 
 def _digest(prev: str, seq: int, ts: str, event: str, actor: str, details: dict[str, Any]) -> str:
     body = json.dumps([prev, seq, ts, event, actor, details], ensure_ascii=False, sort_keys=True, default=str)

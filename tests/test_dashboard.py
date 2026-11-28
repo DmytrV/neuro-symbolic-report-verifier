@@ -38,7 +38,7 @@ def test_every_dashboard_view_renders(demo_db, view):
     assert not at.exception, at.exception
     text = " ".join(m.value for m in at.markdown) + " ".join(str(df.value) for df in at.dataframe)
     if view == "Огляд":
-        assert "Meta Ads" in text
+        assert "Meta Ads" in text and "ПОТРЕБУЄ УВАГИ" in text
     if view == "Документи":
         assert "ВІДХИЛЕНО" in text
 

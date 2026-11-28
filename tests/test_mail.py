@@ -63,7 +63,7 @@ def test_google_act_letter_is_approved_and_answered(env):
     assert r["to"] == "agency@example.com" and r["in_reply_to"] == "<1@agency>"
     assert r["subject"].startswith("Re: ") and "ЗАТВЕРДЖЕНО" in r["html"]
     assert r["files"] and r["files"][0].endswith(".html")
-    assert src.registry_doc("act", "АКТ-1124-G")["status"] == "APPROVED"
+    assert src.registry_doc("act", "АКТ-2611-01")["status"] == "APPROVED"
     assert any((tmp / "out").glob("*/protocol.html"))
 
 
@@ -71,7 +71,7 @@ def test_invoice_letter_after_approved_act_is_ready_to_pay(env):
     src, tmp, docs = env
     box = FakeMailbox([letter("1", "Акт Google", docs["act_google"]),
                        letter("2", "Рахунок Google", docs["invoice_google"])], {"1": {LABELS.inbox}, "2": set()})
-    llm = FakeLLM({0: [act_fields(d.ACTS["google"]), invoice_fields(d.ACTS["google"], "РАХ-1124-G")]})
+    llm = FakeLLM({0: [act_fields(d.ACTS["google"]), invoice_fields(d.ACTS["google"], "РАХ-2611-01")]})
     w = watcher(src, tmp, box, llm)
     w.poll_once()
     box.labels["2"].add(LABELS.inbox)          # користувач ставить мітку на другий лист
@@ -97,7 +97,7 @@ def test_letter_with_several_attachments_rejected_if_any_document_rejected(env):
     spec_r = d.ACTS["reddit"]
     box = FakeMailbox([letter("4", "Документи Reddit", docs["act_reddit"], docs["invoice_reddit_fake_iban"])],
                       {"4": {LABELS.inbox}})
-    llm = FakeLLM({0: [act_fields(spec_r), invoice_fields(spec_r, "РАХ-1124-R", iban=d.FAKE_IBAN)],
+    llm = FakeLLM({0: [act_fields(spec_r), invoice_fields(spec_r, "РАХ-2611-03", iban=d.FAKE_IBAN)],
                    2: [{"fields": {"executor_iban": d.FAKE_IBAN}}]})
     results = watcher(src, tmp, box, llm).poll_once()
     assert len(results[0].documents) == 2
@@ -137,7 +137,7 @@ def test_retry_after_model_failure_does_not_reject_already_checked_document(env)
     w = watcher(src, tmp, box, FailsOnSecond({0: [act_fields(spec)]}))
     assert w.poll_once() == []
     assert box.labels["5"] == {LABELS.inbox} and box.replies == []      # мітку не змінено — буде повтор
-    w.cascade.llm = FakeLLM({0: [invoice_fields(spec, "РАХ-1124-G")]})  # мережа відновилась
+    w.cascade.llm = FakeLLM({0: [invoice_fields(spec, "РАХ-2611-01")]})  # мережа відновилась
     results = w.poll_once()
     assert box.labels["5"] == {LABELS.ok}, box.replies
     assert [e.decision.value for e, _ in results[0].documents] == ["APPROVED", "READY_TO_PAY"]

@@ -54,10 +54,8 @@ def r2(x: float) -> float:
 
 # --------------------------------------------------------------------------- зовнішні джерела
 def seed_sources(src: Sources, seed: int = 42) -> None:
+    src.reset()  # таблиці перестворюються за поточною схемою (база могла лишитися від старішої версії)
     with src.conn() as c:
-        for t in ("company", "counterparties", "contracts", "mediaplan", "crm_registrations", "fx_rates",
-                  "registry", "platform_reports", "documents", "events"):
-            c.execute(f"DELETE FROM {t}")
         c.execute("INSERT INTO company VALUES (?,?)", (COMPANY["edrpou"], COMPANY["name"]))
         for cp in [AGENCY, *OTHER_COUNTERPARTIES]:
             c.execute("INSERT INTO counterparties VALUES (?,?,?)", (cp["edrpou"], cp["name"], cp["vat_payer"]))
@@ -271,7 +269,7 @@ def scanify(pdf_in: Path, pdf_out: Path, seed: int = 7) -> Path:
     w, h = img.size
     # розмиваємо зону таблиці, де стоять суми (права частина рядків)
     box = (int(w * 0.70), int(h * 0.30), int(w * 0.93), int(h * 0.40))
-    img.paste(img.crop(box).filter(ImageFilter.GaussianBlur(1.6)), box)
+    img.paste(img.crop(box).filter(ImageFilter.GaussianBlur(2.6)), box)
     px = img.load()
     for _ in range(int(w * h * 0.004)):
         x, yy = rng.randrange(w), rng.randrange(h)
@@ -283,13 +281,13 @@ def scanify(pdf_in: Path, pdf_out: Path, seed: int = 7) -> Path:
 
 
 ACTS = {
-    "google": ActSpec("АКТ-1124-G", "2026-12-01", "google", "Google Ads", r2(sum(g[4] for g in GOOGLE))),
-    "meta": ActSpec("АКТ-1124-M", "2026-12-01", "meta", "Meta Ads (Facebook, Instagram)",
+    "google": ActSpec("АКТ-2611-01", "2026-12-01", "google", "Google Ads", r2(sum(g[4] for g in GOOGLE))),
+    "meta": ActSpec("АКТ-2611-02", "2026-12-01", "meta", "Meta Ads (Facebook, Instagram)",
                     r2(sum(m[5] for m in META) + 3000.00)),          # +3 000 грн проти звіту Meta
-    "reddit": ActSpec("АКТ-1124-R", "2026-12-01", "reddit", "Reddit Ads",
+    "reddit": ActSpec("АКТ-2611-03", "2026-12-01", "reddit", "Reddit Ads",
                       r2(sum(r[4] for r in REDDIT) * USD_RATE), r2(sum(r[4] for r in REDDIT)), "USD", USD_RATE),
     # варіант для підготовки демо: агенція порахувала винагороду 12 % замість 10 % за договором
-    "reddit_fee12": ActSpec("АКТ-1124-R-К", "2026-12-01", "reddit", "Reddit Ads",
+    "reddit_fee12": ActSpec("АКТ-2611-04", "2026-12-01", "reddit", "Reddit Ads",
                             r2(sum(r[4] for r in REDDIT) * USD_RATE), r2(sum(r[4] for r in REDDIT)), "USD", USD_RATE,
                             fee_rate=0.12),
 }
@@ -298,15 +296,15 @@ ACTS = {
 def write_documents(folder: Path) -> dict[str, Path]:
     folder.mkdir(parents=True, exist_ok=True)
     out = {
-        "act_google": write_act_pdf(ACTS["google"], folder / "Акт_АКТ-1124-G_Google.pdf"),
-        "invoice_google": write_invoice_pdf(ACTS["google"], "РАХ-1124-G", "2026-12-02",
-                                            folder / "Рахунок_РАХ-1124-G_Google.pdf"),
-        "act_reddit": write_act_pdf(ACTS["reddit"], folder / "Акт_АКТ-1124-R_Reddit.pdf"),
-        "invoice_reddit_fake_iban": write_invoice_pdf(ACTS["reddit"], "РАХ-1124-R", "2026-12-02",
-                                                      folder / "Рахунок_РАХ-1124-R_Reddit.pdf", iban=FAKE_IBAN),
-        "act_reddit_fee12": write_act_pdf(ACTS["reddit_fee12"], folder / "Акт_АКТ-1124-R-К_Reddit_комісія12.pdf"),
+        "act_google": write_act_pdf(ACTS["google"], folder / "Акт_АКТ-2611-01_Google.pdf"),
+        "invoice_google": write_invoice_pdf(ACTS["google"], "РАХ-2611-01", "2026-12-02",
+                                            folder / "Рахунок_РАХ-2611-01_Google.pdf"),
+        "act_reddit": write_act_pdf(ACTS["reddit"], folder / "Акт_АКТ-2611-03_Reddit.pdf"),
+        "invoice_reddit_fake_iban": write_invoice_pdf(ACTS["reddit"], "РАХ-2611-03", "2026-12-02",
+                                                      folder / "Рахунок_РАХ-2611-03_Reddit.pdf", iban=FAKE_IBAN),
+        "act_reddit_fee12": write_act_pdf(ACTS["reddit_fee12"], folder / "Акт_АКТ-2611-04_Reddit_комісія12.pdf"),
     }
     clean = write_act_pdf(ACTS["meta"], folder / "_meta_clean.pdf")
-    out["act_meta_scan"] = scanify(clean, folder / "Акт_АКТ-1124-M_Meta_скан.pdf")
+    out["act_meta_scan"] = scanify(clean, folder / "Акт_АКТ-2611-02_Meta_скан.pdf")
     clean.unlink()
     return out

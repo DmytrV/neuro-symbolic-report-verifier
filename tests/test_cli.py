@@ -33,7 +33,7 @@ def test_verify_prints_steps_and_writes_protocol(workdir, capsys):
     reports = sorted((workdir / "data" / "reports").iterdir())
     google = next(p for p in reports if p.name.startswith("google"))
     assert run(["verify", str(google), "--type", "platform_report"], FakeLLM({0: [report_fields("google")]})) == 0
-    act = next((workdir / "data" / "mail_attachments").glob("*АКТ-1124-G*"))
+    act = next((workdir / "data" / "mail_attachments").glob("*АКТ-2611-01*"))
     capsys.readouterr()
     assert run(["verify", str(act)], FakeLLM({0: [act_fields(d.ACTS["google"])]})) == 0
     out = capsys.readouterr().out
@@ -49,7 +49,7 @@ def test_verify_prints_steps_and_writes_protocol(workdir, capsys):
 
 def test_verify_without_key_explains_what_is_missing(workdir, capsys, monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    act = next((workdir / "data" / "mail_attachments").glob("*АКТ-1124-G*"))
+    act = next((workdir / "data" / "mail_attachments").glob("*АКТ-2611-01*"))
     assert cli.main(["verify", str(act)]) == 2
     assert "OPENROUTER_API_KEY" in capsys.readouterr().out
 
@@ -61,7 +61,7 @@ def test_network_failure_is_readable_and_logged_to_audit(workdir, capsys):
         def complete(self, *a, **k):
             raise httpx.ConnectError("Name or service not known")
 
-    act = next((workdir / "data" / "mail_attachments").glob("*АКТ-1124-G*"))
+    act = next((workdir / "data" / "mail_attachments").glob("*АКТ-2611-01*"))
     capsys.readouterr()
     assert run(["verify", str(act)], Down({})) == 1
     out = capsys.readouterr().out

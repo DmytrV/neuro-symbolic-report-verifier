@@ -63,7 +63,7 @@ def test_reports_ingested_meta_flagged_by_crm(env):
 def test_google_act_then_invoice(env):
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
-    llm = FakeLLM({0: [act_fields(d.ACTS["google"]), invoice_fields(d.ACTS["google"], "РАХ-1124-G")]})
+    llm = FakeLLM({0: [act_fields(d.ACTS["google"]), invoice_fields(d.ACTS["google"], "РАХ-2611-01")]})
     cas = CascadeRoutingSystem(llm, src)
     act, out = process_file(cas, docs["act_google"], tmp / "out")
     assert act.decision == Decision.APPROVED, [r.message for r in act.dag.critical_failures]
@@ -73,7 +73,7 @@ def test_google_act_then_invoice(env):
     assert inv.doc_type == DocType.INVOICE
     assert inv.decision == Decision.READY_TO_PAY, [r.message for r in inv.dag.critical_failures]
     # той самий рахунок ще раз під іншим номером — подвійна оплата
-    llm.script[0].append(invoice_fields(d.ACTS["google"], "РАХ-1124-G-2"))
+    llm.script[0].append(invoice_fields(d.ACTS["google"], "РАХ-2611-01-2"))
     llm.script[2] = [{"fields": {"act_number": d.ACTS["google"].number}}]   # Tier 2 підтверджує номер акта
     dup, _ = process_file(cas, docs["invoice_google"], tmp / "out")
     assert dup.decision == Decision.REJECTED
@@ -126,7 +126,7 @@ def test_invoice_with_substituted_iban_rejected(env):
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
     spec = d.ACTS["reddit"]
-    llm = FakeLLM({0: [act_fields(spec), invoice_fields(spec, "РАХ-1124-R", iban=d.FAKE_IBAN)],
+    llm = FakeLLM({0: [act_fields(spec), invoice_fields(spec, "РАХ-2611-03", iban=d.FAKE_IBAN)],
                    2: [{"fields": {"executor_iban": d.FAKE_IBAN}}]})
     cas = CascadeRoutingSystem(llm, src)
     act, _ = process_file(cas, docs["act_reddit"], tmp / "out")
@@ -140,7 +140,7 @@ def test_invoice_for_rejected_act_is_blocked(env):
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
     spec = d.ACTS["meta"]
-    llm = FakeLLM({0: [act_fields(spec), invoice_fields(spec, "РАХ-1124-M")],
+    llm = FakeLLM({0: [act_fields(spec), invoice_fields(spec, "РАХ-2611-02")],
                    2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}},
                        {"fields": {"act_number": spec.number, "total_with_vat": spec.total}}]})
     cas = CascadeRoutingSystem(llm, src)
@@ -226,8 +226,8 @@ def test_corrected_invoice_after_rejected_one_is_not_double_payment(env):
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
     spec = d.ACTS["reddit"]
-    llm = FakeLLM({0: [act_fields(spec), invoice_fields(spec, "РАХ-1124-R", iban=d.FAKE_IBAN),
-                       invoice_fields(spec, "РАХ-1124-R-1")],
+    llm = FakeLLM({0: [act_fields(spec), invoice_fields(spec, "РАХ-2611-03", iban=d.FAKE_IBAN),
+                       invoice_fields(spec, "РАХ-2611-03-1")],
                    2: [{"fields": {"executor_iban": d.FAKE_IBAN}}]})
     cas = CascadeRoutingSystem(llm, src)
     process_file(cas, docs["act_reddit"], tmp / "out")
@@ -261,7 +261,7 @@ def test_invoice_with_inflated_agency_fee_is_rejected(env):
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
     spec = d.ACTS["google"]
-    bad = invoice_fields(spec, "РАХ-1124-G")
+    bad = invoice_fields(spec, "РАХ-2611-01")
     bad["fields"]["agency_fee"] = round(spec.media_spend * 0.12, 2)
     llm = FakeLLM({0: [act_fields(spec), bad], 2: [{"fields": {"agency_fee": bad["fields"]["agency_fee"], "media_spend": spec.media_spend}}]})
     cas = CascadeRoutingSystem(llm, src)
@@ -281,3 +281,41 @@ def test_missing_required_field_lowers_confidence_and_is_reread(env):
     assert [c[0] for c in llm.calls] == [0, 2]
     assert act.value("executor_name") == d.AGENCY["name"]
     assert act.decision == Decision.APPROVED
+
+
+def test_seed_rebuilds_database_created_by_older_version(tmp_path):
+    import sqlite3
+    db = tmp_path / "old.sqlite"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE documents (doc_id TEXT PRIMARY KEY, doc_type TEXT)")   # стара схема
+    src = Sources(db)
+    d.seed_sources(src)
+    llm = FakeLLM({0: [report_fields("google")]})
+    rep, _ = process_file(CascadeRoutingSystem(llm, src), d.write_reports(tmp_path / "r")[0], tmp_path / "out",
+                          doc_type=DocType.PLATFORM_REPORT)
+    assert src.one("SELECT file_sha256 FROM documents WHERE doc_id=?", rep.doc_id)["file_sha256"]
+
+
+def test_latin_lookalike_letters_in_document_numbers_are_normalised(env):
+    src, tmp, reports, docs = env
+    ingest_reports(src, tmp, reports)
+    spec = d.ACTS["google"]
+    llm = FakeLLM({0: [act_fields(spec, act_number="AKT-2611-01", contract_number="ДОГ-2026/017-MK"),
+                       invoice_fields(spec, "PAX-2611-01")]})
+    for f in llm.script[0][1:]:
+        f["fields"]["act_number"] = "AKT-2611-01"          # латиниця в номері акта-підстави
+    cas = CascadeRoutingSystem(llm, src)
+    act, _ = process_file(cas, docs["act_google"], tmp / "out")
+    inv, _ = process_file(cas, docs["invoice_google"], tmp / "out")
+    assert act.value("act_number") == "АКТ-2611-01"
+    assert act.decision == Decision.APPROVED and inv.decision == Decision.READY_TO_PAY
+
+
+def test_spurious_foreign_amount_on_hryvnia_act_does_not_trigger_escalation(env):
+    src, tmp, reports, docs = env
+    ingest_reports(src, tmp, reports)
+    spec = d.ACTS["google"]                       # Google звітує в гривні
+    llm = FakeLLM({0: [act_fields(spec, media_spend_orig=spec.media_spend)]})   # модель вписала зайве поле
+    act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
+    assert act.decision == Decision.APPROVED
+    assert [c[0] for c in llm.calls] == [0]

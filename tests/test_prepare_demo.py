@@ -16,7 +16,7 @@ def scripted() -> FakeLLM:
     r, v = d.ACTS["reddit"], d.ACTS["reddit_fee12"]
     return FakeLLM({
         0: [report_fields("google"), report_fields("meta"), report_fields("reddit"),
-            act_fields(v), act_fields(r), invoice_fields(r, "РАХ-1124-R", iban=d.FAKE_IBAN)],
+            act_fields(v), act_fields(r), invoice_fields(r, "РАХ-2611-03", iban=d.FAKE_IBAN)],
         2: [{"fields": {"agency_fee": v.fee, "media_spend": v.media_spend}},
             {"fields": {"executor_iban": d.FAKE_IBAN}}],
     })
@@ -36,13 +36,13 @@ def test_prepare_demo_reaches_the_agreed_starting_state(tmp_path: Path):
         "google_ads_campaigns_2026-11.csv": "APPROVED",
         "meta_ads_raw_2026-11.xlsx": "NEEDS_REVIEW",
         "reddit_ads_report_2026-11.csv": "APPROVED",
-        "Акт_АКТ-1124-R-К_Reddit_комісія12.pdf": "REJECTED",
-        "Акт_АКТ-1124-R_Reddit.pdf": "APPROVED",
-        "Рахунок_РАХ-1124-R_Reddit.pdf": "REJECTED",
+        "Акт_АКТ-2611-04_Reddit_комісія12.pdf": "REJECTED",
+        "Акт_АКТ-2611-03_Reddit.pdf": "APPROVED",
+        "Рахунок_РАХ-2611-03_Reddit.pdf": "REJECTED",
     }
-    assert "АКТ-1124-G" not in s["registry"] and "АКТ-1124-M" not in s["registry"]   # живі листи не чіпаємо
+    assert "АКТ-2611-01" not in s["registry"] and "АКТ-2611-02" not in s["registry"]   # живі листи не чіпаємо
     assert len(summary) == 6
-    assert (tmp_path / "data" / "mail_attachments" / "Акт_АКТ-1124-G_Google.pdf").exists()
+    assert (tmp_path / "data" / "mail_attachments" / "Акт_АКТ-2611-01_Google.pdf").exists()
 
 
 def test_prepare_demo_is_idempotent(tmp_path: Path):

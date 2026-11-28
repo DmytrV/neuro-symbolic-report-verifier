@@ -34,9 +34,9 @@ FIELD_LABELS: dict[DocType, dict[str, str]] = {
         "customer_name": "Замовник",
         "customer_edrpou": "ЄДРПОУ замовника",
         "contract_number": "Номер договору",
-        "media_spend_orig": "Витрати на рекламу у валюті майданчика (якщо вказано)",
-        "orig_currency": "Валюта майданчика (якщо вказано)",
-        "fx_rate": "Курс НБУ (якщо вказано)",
+        "media_spend_orig": "Сума витрат в ІНОЗЕМНІЙ валюті (USD/EUR), лише якщо в акті прямо надруковано суму у валюті й курс НБУ; для актів лише в гривні — null",
+        "orig_currency": "Код іноземної валюти (USD/EUR), лише якщо в акті є сума у валюті; інакше null",
+        "fx_rate": "Курс НБУ, лише якщо надрукований в акті; інакше null",
         "media_spend": "Витрати на рекламу, грн",
         "agency_fee": "Винагорода агенції, грн",
         "total_net": "Разом без ПДВ, грн",
@@ -182,11 +182,23 @@ def coerce_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{k: (to_number(v) if k in ITEM_NUMERIC else v) for k, v in it.items()} for it in items]
 
 
+# Латинські літери, що виглядають як кириличні: модель може прочитати «АКТ» як «AKT».
+LOOKALIKE = str.maketrans("ABCEHKMOPTXaceopx", "АВСЕНКМОРТХасеорх")
+DOC_NUMBERS = {"act_number", "invoice_number", "contract_number"}
+
+
+def canon_doc_number(v: str) -> str:
+    """Номер документа в канонічному вигляді: кирилиця замість латинських двійників, без пробілів."""
+    return v.strip().replace(" ", "").translate(LOOKALIKE)
+
+
 def coerce(doc_type: DocType, fields: dict[str, Any]) -> dict[str, Any]:
     out = {}
     for k, v in fields.items():
         if k in NUMERIC:
             v = to_number(v)
+        if k in DOC_NUMBERS and isinstance(v, str):
+            v = canon_doc_number(v)
         if k in {"executor_edrpou", "customer_edrpou"} and v is not None:
             v = "".join(ch for ch in str(v) if ch.isdigit())
         if k == "platform" and isinstance(v, str):

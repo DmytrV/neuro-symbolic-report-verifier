@@ -238,7 +238,8 @@ def _act_rules() -> list[Rule]:
     def fx_ok(c: Ctx) -> Outcome:
         r = c.src.platform_report(c.platform, c.period)
         orig, rate = c.num("media_spend_orig"), c.num("fx_rate")
-        foreign = (r is not None and r["currency"] != "UAH") or orig is not None
+        # валютність визначає незалежне джерело — звіт майданчика; без звіту — сам акт
+        foreign = r["currency"] != "UAH" if r is not None else orig is not None
         if not foreign:
             return skip("майданчик звітує в гривні — перерахунок не потрібен")
         currency = c.s("orig_currency") or (r["currency"] if r else "USD")

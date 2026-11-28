@@ -118,7 +118,7 @@ uv sync                      # Python 3.12 + залежності
 uv run verifier seed         # наповнити зовнішні джерела (ERP/CRM) демо-даними
 uv run verifier gen          # згенерувати звіти майданчиків, акти й рахунки агенції
 uv run verifier prepare-demo # обнулити й підготувати стартовий стан демо (звіти, пакет Reddit)
-uv run verifier verify data/mail_attachments/Акт_АКТ-1124-G_Google.pdf
+uv run verifier verify data/mail_attachments/Акт_АКТ-2611-01_Google.pdf
 uv run verifier watch        # стежити за міткою «На перевірку» в Gmail
 uv run verifier dashboard    # живий дашборд у браузері
 ```

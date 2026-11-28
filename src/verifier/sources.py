@@ -45,6 +45,14 @@ class Sources:
         with self.conn() as c:
             c.executescript(SCHEMA)
 
+    def reset(self) -> None:
+        """Видалити всі таблиці й створити їх заново за поточною схемою."""
+        with self.conn() as c:
+            for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                                     ).fetchall():
+                c.execute(f'DROP TABLE "{name}"')
+            c.executescript(SCHEMA)
+
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
         c = sqlite3.connect(self.db_path, timeout=10)

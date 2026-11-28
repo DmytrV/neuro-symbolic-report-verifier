@@ -53,9 +53,14 @@ def decision_label(decision: Decision | None, doc_type: DocType) -> str:
     return DECISION_UA[decision]
 
 
+class ErrorOrigin(str, Enum):
+    READING = "reading"     # розбіжність через зчитування: сильніша модель виправила, граф виконується
+    DOCUMENT = "document"   # розбіжність у самому документі
+
+
 ERROR_ORIGIN_UA = {
-    "reading": "помилка зчитування — сильніша модель виправила значення, граф правил виконується",
-    "document": "помилка в самому документі — сильніша модель підтвердила значення, розбіжність справжня",
+    ErrorOrigin.READING: "помилка зчитування — сильніша модель виправила значення, граф правил виконується",
+    ErrorOrigin.DOCUMENT: "помилка в самому документі — сильніша модель підтвердила значення, розбіжність справжня",
 }
 
 
@@ -171,7 +176,7 @@ class ReportEntity(BaseModel):
     dag: RuleDAGComponent = Field(default_factory=RuleDAGComponent)
     audit: list[AuditTrailRecord] = Field(default_factory=list)
     decision: Decision | None = None
-    error_origin: Literal["reading", "document"] | None = Field(
+    error_origin: ErrorOrigin | None = Field(
         None, description="Висновок самокорекції: розбіжність через зчитування чи в самому документі")
     trust_score: float = 0.0
     total_seconds: float = 0.0

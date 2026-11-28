@@ -53,7 +53,7 @@ FIELD_LABELS: dict[DocType, dict[str, str]] = {
         "customer_edrpou": "ЄДРПОУ платника",
         "contract_number": "Номер договору",
         "act_number": "Номер акта-підстави",
-        "media_spend": "Розміщення реклами (медіабюджет), грн",
+        "media_spend": "Витрати на рекламу, грн",
         "agency_fee": "Винагорода агенції, грн",
         "total_net": "Разом без ПДВ, грн",
         "vat": "ПДВ, грн",
@@ -65,7 +65,7 @@ FIELD_LABELS: dict[DocType, dict[str, str]] = {
 OPTIONAL: dict[DocType, set[str]] = {
     DocType.PLATFORM_REPORT: {"account_name", "total_impressions", "total_clicks", "total_conversions", "total_spend"},
     DocType.ACT: {"media_spend_orig", "orig_currency", "fx_rate"},
-    DocType.INVOICE: {"media_spend", "agency_fee"},
+    DocType.INVOICE: set(),
 }
 
 NUMERIC = {

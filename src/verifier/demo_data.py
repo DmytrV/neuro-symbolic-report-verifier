@@ -224,11 +224,11 @@ def write_act_pdf(spec: ActSpec, path: Path) -> Path:
     cv.setFont(font, 10)
     cv.drawString(50, y, f"Звітний період: 01.11.2026 – 30.11.2026. Майданчик: {spec.platform_title}.")
     y -= 24
-    media_name = f"Розміщення реклами {spec.platform_title} (медіабюджет)"
+    media_name = f"Розміщення реклами {spec.platform_title} (витрати на рекламу)"
     if spec.media_spend_orig:
         media_name += f": {spec.media_spend_orig:,.2f} {spec.orig_currency} × {spec.fx_rate} (курс НБУ)"
     y = _table(cv, y, [(media_name, money(spec.media_spend)),
-                       (f"Агентська винагорода {spec.fee_rate:.0%} від медіабюджету", money(spec.fee))], font, bold)
+                       (f"Агентська винагорода {spec.fee_rate:.0%} від витрат на рекламу", money(spec.fee))], font, bold)
     y = _totals(cv, y, [("Разом без ПДВ:", money(spec.net)), ("ПДВ 20%:", money(spec.vat)),
                         ("Разом з ПДВ:", money(spec.total))], font, bold)
     cv.setFont(font, 9.5)
@@ -253,7 +253,7 @@ def write_invoice_pdf(spec: ActSpec, number: str, date: str, path: Path, iban: s
     cv.setFont(font, 10)
     cv.drawString(50, y, f"Підстава: акт виконаних робіт № {spec.number} від {spec.date[8:10]}.{spec.date[5:7]}.{spec.date[:4]}")
     y -= 24
-    y = _table(cv, y, [(f"Розміщення реклами {spec.platform_title} (медіабюджет), листопад 2026", money(spec.media_spend)),
+    y = _table(cv, y, [(f"Розміщення реклами {spec.platform_title} (витрати на рекламу), листопад 2026", money(spec.media_spend)),
                        (f"Агентська винагорода {spec.fee_rate:.0%}", money(spec.fee))], font, bold)
     y = _totals(cv, y, [("Разом без ПДВ:", money(spec.net)), ("ПДВ 20%:", money(spec.vat)),
                         ("Всього до сплати:", money(spec.total))], font, bold)

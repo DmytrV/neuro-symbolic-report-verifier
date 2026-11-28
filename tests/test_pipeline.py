@@ -43,7 +43,7 @@ def invoice_fields(spec: d.ActSpec, number: str, iban: str = d.CONTRACT["iban"])
                        "contract_number": d.CONTRACT["number"], "act_number": spec.number,
                        "media_spend": spec.media_spend, "agency_fee": spec.fee, "total_net": spec.net,
                        "vat": spec.vat, "total_with_vat": spec.total},
-            "items": [{"description": "Медіабюджет", "amount": spec.media_spend},
+            "items": [{"description": "Витрати на рекламу", "amount": spec.media_spend},
                       {"description": "Винагорода", "amount": spec.fee}]}
 
 
@@ -247,7 +247,7 @@ def test_numbers_written_as_text_are_understood(env):
     src, tmp, reports, _ = env
     rep = report_fields("reddit")
     for it in rep["items"]:
-        it["spend"] = f"${it['spend']:,.2f}"           # "$1,141.50" — як у вивантаженні Reddit
+        it["spend"] = f"${it['spend']:,.2f}"           # "$1,141.50" — як у звіті Reddit
         it["clicks"] = f"{it['clicks']:,}".replace(",", " ")
     rep["fields"]["total_spend"] = "1 968,15"
     llm = FakeLLM({0: [rep]})

@@ -13,14 +13,14 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Any, Callable
 
 from . import audit
 from .confidence import metrics_by_path
 from .extraction import (CLASSIFY_SCHEMA, FIELD_LABELS, OPTIONAL, SYSTEM, coerce, coerce_items, extraction_prompt,
                          reread_prompt, schema_for)
 from .llm import TIERS, LLMClient, LLMResponse, ModelCallError
-from .models import (DOC_TYPE_UA, ERROR_ORIGIN_UA, Decision, decision_label, DocType, ExtractedField, ModelCall, ReportEntity)
+from .models import (DOC_TYPE_UA, ERROR_ORIGIN_UA, ErrorOrigin, Decision, decision_label, DocType, ExtractedField, ModelCall, ReportEntity)
 from .parsing import LayoutParsingSystem
 from .rules import GraphVerificationSystem
 from .sources import Sources
@@ -154,12 +154,12 @@ class CascadeRoutingSystem:
             audit.append(e, "field_extracted", cfg.model, field=f.field_id, value=f.value, s_conf=f.confidence,
                          h_ent=f.entropy, block=f.block_hash)
 
-    def _present_fields(self, e: ReportEntity) -> list[ExtractedField]:
+    def _confidence_fields(self, e: ReportEntity) -> list[ExtractedField]:
         """Поля, що впливають на впевненість: зчитані та обов'язкові незчитані (S_conf = 0)."""
         return [f for f in e.fields.values() if f.value is not None or f.field_id not in OPTIONAL[e.doc_type]]
 
     def _update_conf_state(self, e: ReportEntity) -> None:
-        fs = self._present_fields(e)
+        fs = self._confidence_fields(e)
         confs = [f.confidence for f in fs] + [it.get("_confidence", 1.0) for it in e.items]
         e.confidence.s_doc = round(min(confs), 4) if confs else 1.0
         e.confidence.s_mean = round(sum(confs) / len(confs), 4) if confs else 1.0
@@ -186,7 +186,7 @@ class CascadeRoutingSystem:
                        "FastVerification_Tier0, ескалація не потрібна")
             return
         if c_dag and cs.s_doc >= self.tau_low:
-            doubtful = [f.field_id for f in self._present_fields(e) if f.confidence < self.tau_high]
+            doubtful = [f.field_id for f in self._confidence_fields(e) if f.confidence < self.tau_high]
             self._emit(e, "route", f"Маршрут: τ_low ≤ S_doc {cs.s_doc:.3f} < τ_high → MultimodalResolution_Tier1, "
                        f"перечитати {len(doubtful)} сумнівних полів: {', '.join(doubtful) or 'рядки таблиці'}")
             self._reread(e, 1, doubtful or ["items"], [])
@@ -196,7 +196,7 @@ class CascadeRoutingSystem:
         # Tier 2 — самокорекція конфліктного підграфа
         for it in range(1, MAX_ITERATIONS + 1):
             conflict = self.graph.conflict_fields(e)
-            low = [f.field_id for f in self._present_fields(e) if f.confidence < self.tau_low]
+            low = [f.field_id for f in self._confidence_fields(e) if f.confidence < self.tau_low]
             targets = list(dict.fromkeys(conflict + low))
             if not targets:
                 break
@@ -209,16 +209,20 @@ class CascadeRoutingSystem:
             changed = self._reread(e, 2, targets, tokens)
             self._evaluate(e, f"після Tier 2, ітерація {it}")
             if not e.dag.critical_failures:
-                self._conclude(e, "reading")
+                self._conclude(e, ErrorOrigin.READING)
                 break
-            if not changed or it == MAX_ITERATIONS:
-                self._conclude(e, "document")
+            if not changed:
+                self._conclude(e, ErrorOrigin.DOCUMENT)
                 break
+            if it == MAX_ITERATIONS:
+                self._conclude(e, ErrorOrigin.DOCUMENT, f"після {it} ітерацій перечитування значення змінювалися, "
+                               "але правила все одно порушені — розбіжність вважається помилкою документа")
 
-    def _conclude(self, e: ReportEntity, origin: Literal["reading", "document"]) -> None:
+    def _conclude(self, e: ReportEntity, origin: ErrorOrigin, text: str | None = None) -> None:
         e.error_origin = origin
-        audit.append(e, "self_correction", "CascadeRoutingSystem", origin=origin, iterations=e.confidence.iterations)
-        self._emit(e, "route", f"Самокорекція: {ERROR_ORIGIN_UA[origin]}")
+        audit.append(e, "self_correction", "CascadeRoutingSystem", origin=origin.value,
+                     iterations=e.confidence.iterations)
+        self._emit(e, "route", f"Самокорекція: {text or ERROR_ORIGIN_UA[origin]}")
 
     def _reread(self, e: ReportEntity, tier: int, targets: list[str], error_tokens: list[str]) -> bool:
         cfg = TIERS[tier]

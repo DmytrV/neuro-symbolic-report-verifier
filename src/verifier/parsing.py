@@ -23,10 +23,22 @@ class DocumentLayoutMap:
     @staticmethod
     def compute_block_hash(page: int, y1: float, y2: float, block_type: str, payload: bytes) -> str:
         h = hashlib.sha256(f"{page}|{y1:.1f}|{y2:.1f}|{block_type}|".encode() + payload)
-        return h.hexdigest()[:16]
+        return h.hexdigest()
 
     def insert(self, b: LayoutBlockComponent) -> None:
         self.blocks[b.block_hash] = b
+
+    def locate(self, value: object) -> str:
+        """Адреса блока, у текстовому шарі якого надруковано значення; інакше — перший блок документа."""
+        if value is not None and self.blocks:
+            variants = {str(value)}
+            if isinstance(value, float):
+                variants |= {f"{value:.2f}", f"{value:,.2f}".replace(",", " ").replace(".", ","),
+                             f"{value:,.2f}"}
+            for h, b in self.blocks.items():
+                if any(v and v in b.content for v in variants):
+                    return h
+        return next(iter(self.blocks), "")
 
 
 class LayoutParsingSystem:
@@ -36,6 +48,7 @@ class LayoutParsingSystem:
         self.layout_map = DocumentLayoutMap()
 
     def parse(self, path: Path) -> list[LayoutBlockComponent]:
+        self.layout_map = DocumentLayoutMap()  # нова мапа на кожен документ
         path = Path(path)
         ext = path.suffix.lower()
         if ext in {".csv", ".tsv", ".txt"}:

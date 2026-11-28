@@ -11,10 +11,9 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import date
 from typing import Any, Callable
 
-from .models import DocType, ReportEntity, RuleCategory, RuleResult, Severity
+from .models import Decision, DocType, ReportEntity, RuleCategory, RuleResult, Severity
 from .sources import Sources
 
 MONEY_EPS = 0.01
@@ -102,7 +101,7 @@ def _report_rules() -> list[Rule]:
         def chk(c: Ctx) -> Outcome:
             t = c.num(total)
             if t is None:
-                return skip("у вивантаженні немає рядка «Разом» — підсумок обчислено із рядків")
+                return skip("у звіті майданчика немає рядка «Разом» — підсумок обчислено із рядків")
             s = sum(float(i.get(key) or 0) for i in items(c))
             eps = MONEY_EPS * max(1, len(items(c))) if key == "spend" else 0.5
             return _money_eq(label, s, t, eps)
@@ -127,10 +126,10 @@ def _report_rules() -> list[Rule]:
         if spend is None:
             spend = sum(float(i.get("spend") or 0) for i in items(c))
         if not b:
-            return Outcome(False, None, spend, None, "у медіаплані немає бюджету на цей майданчик/місяць")
+            return Outcome(False, None, spend, None, "у медіаплані немає ліміту на цей майданчик/місяць")
         ok = spend <= b["budget"] * 1.05
         return Outcome(ok, b["budget"], round(spend, 2), round(spend - b["budget"], 2),
-                       "" if ok else f"витрати {spend:,.2f} перевищують бюджет {b['budget']:,.2f} понад 5 %")
+                       "" if ok else f"витрати {spend:,.2f} перевищують ліміт медіаплану {b['budget']:,.2f} понад 5 %")
 
     return [
         Rule("r1", "Кліків не більше, ніж показів", "логіка", Severity.CRITICAL, 1.5,
@@ -205,6 +204,20 @@ def _money_doc_rules(prefix: str) -> list[Rule]:
     ]
 
 
+def _fee_rule(rule_id: str, after: list[str]) -> Rule:
+    """Винагорода агенції = ставка з договору × витрати на рекламу (спільне для акта й рахунку)."""
+    def fee_ok(c: Ctx) -> Outcome:
+        k = c.src.contract(c.s("contract_number"))
+        spend = c.num("media_spend")
+        if not k or spend is None:
+            return Outcome(False, "договір і сума витрат", None, message="немає договору або суми витрат на рекламу")
+        return _money_eq(f"Винагорода агенції {k['agency_fee_rate']:.0%} за договором",
+                         round(spend * k["agency_fee_rate"], 2), c.num("agency_fee"))
+
+    return Rule(rule_id, "Винагорода агенції = ставка договору × витрати", "зовнішнє джерело", Severity.CRITICAL,
+                2.0, ["agency_fee", "media_spend", "ext:contracts"], "fee = rate × media_spend", fee_ok, after=after)
+
+
 # ---------------------------------------------------------------- правила акта
 def _act_rules() -> list[Rule]:
     def report_exists(c: Ctx) -> Outcome:
@@ -222,30 +235,31 @@ def _act_rules() -> list[Rule]:
         return _money_eq(f"Витрати {r['currency']} (акт ↔ звіт майданчика)", r["spend"], c.num("media_spend_orig"))
 
     def fx_ok(c: Ctx) -> Outcome:
+        r = c.src.platform_report(c.platform, c.period)
         orig, rate = c.num("media_spend_orig"), c.num("fx_rate")
+        foreign = (r is not None and r["currency"] != "UAH") or orig is not None
+        if not foreign:
+            return skip("майданчик звітує в гривні — перерахунок не потрібен")
+        currency = c.s("orig_currency") or (r["currency"] if r else "USD")
         if orig is None or rate is None:
-            return skip("акт у гривні — перерахунок не потрібен")
-        nbu = c.src.fx_rate(c.s("act_date"), c.s("orig_currency") or "USD")
-        if nbu is not None and abs(nbu - rate) > 0.05:
+            return Outcome(False, "сума у валюті і курс НБУ", f"{orig} × {rate}",
+                           message=f"майданчик звітує в {currency}, а в акті не вказано суму у валюті або курс")
+        nbu = c.src.fx_rate(c.s("act_date"), currency)
+        if nbu is None:
+            return Outcome(False, "курс НБУ в базі", "немає",
+                           message=f"немає курсу НБУ {currency} на {c.s('act_date')} — перерахунок не перевірити")
+        if abs(nbu - rate) > 0.05:
             return Outcome(False, nbu, rate, round(rate - nbu, 4), f"курс в акті {rate} ≠ курс НБУ {nbu}")
-        return _money_eq("Перерахунок за курсом", round(orig * rate, 2), c.num("media_spend"), eps=0.05)
-
-    def fee_ok(c: Ctx) -> Outcome:
-        k = c.src.contract(c.s("contract_number"))
-        spend = c.num("media_spend")
-        if not k or spend is None:
-            return skip("немає договору або суми витрат")
-        return _money_eq(f"Винагорода агенції {k['agency_fee_rate']:.0%} за договором",
-                         round(spend * k["agency_fee_rate"], 2), c.num("agency_fee"))
+        return _money_eq("Перерахунок за курсом НБУ", round(orig * rate, 2), c.num("media_spend"), eps=0.05)
 
     def budget_ok(c: Ctx) -> Outcome:
         b = c.src.budget(c.period, c.platform)
         spend = c.num("media_spend_orig") or c.num("media_spend")
         if not b or spend is None:
-            return Outcome(False, None, spend, message="немає бюджету в медіаплані")
+            return Outcome(False, None, spend, message="у медіаплані немає ліміту на цей майданчик/місяць")
         ok = spend <= b["budget"] * 1.05
         return Outcome(ok, b["budget"], spend, round(spend - b["budget"], 2),
-                       "" if ok else f"витрати {spend:,.2f} понад погоджений бюджет {b['budget']:,.2f}")
+                       "" if ok else f"витрати {spend:,.2f} понад ліміт медіаплану {b['budget']:,.2f}")
 
     def not_duplicate(c: Ctx) -> Outcome:
         r = c.src.registry_doc("act", c.s("act_number"))
@@ -261,9 +275,9 @@ def _act_rules() -> list[Rule]:
              ["media_spend", "media_spend_orig", "ext:platform_reports"], "media_spend = spend_звіту",
              spend_matches, after=["a7"]),
         Rule("a9", "Перерахунок у гривню за курсом НБУ", "зовнішнє джерело", Severity.CRITICAL, 1.0,
-             ["media_spend_orig", "fx_rate", "media_spend", "ext:fx"], "media_spend = orig × курс_НБУ", fx_ok),
-        Rule("a10", "Винагорода агенції = ставка договору × витрати", "зовнішнє джерело", Severity.CRITICAL, 2.0,
-             ["agency_fee", "media_spend", "ext:contracts"], "fee = rate × media_spend", fee_ok, after=["a6"]),
+             ["media_spend_orig", "fx_rate", "media_spend", "ext:fx", "ext:platform_reports"],
+             "media_spend = orig × курс_НБУ", fx_ok, after=["a7"]),
+        _fee_rule("a10", after=["a6"]),
         Rule("a11", "Витрати в межах медіаплану", "зовнішнє джерело", Severity.WARNING, 1.0,
              ["media_spend", "ext:mediaplan"], "spend ≤ 1.05 × budget", budget_ok),
         Rule("a12", "Акт не дублює вже отриманий", "зовнішнє джерело", Severity.CRITICAL, 2.0,
@@ -297,7 +311,8 @@ def _invoice_rules() -> list[Rule]:
         return _money_eq("Сума рахунку = сумі затвердженого акта", r["total_with_vat"], c.num("total_with_vat"))
 
     def not_paid(c: Ctx) -> Outcome:
-        others = [r for r in c.src.invoices_for_act(c.s("act_number")) if r["doc_number"] != c.s("invoice_number")]
+        others = [r for r in c.src.invoices_for_act(c.s("act_number"))
+                  if r["doc_number"] != c.s("invoice_number") and r["status"] != Decision.REJECTED.value]
         ok = not others
         return Outcome(ok, "рахунків за акт ще немає", f"{len(others)} інших",
                        message="" if ok else f"за акт уже виставлено рахунок {others[0]['doc_number']} "
@@ -312,6 +327,7 @@ def _invoice_rules() -> list[Rule]:
              ["total_with_vat", "act_number", "ext:registry"], "total = total_акта", amount_eq_act, after=["i8"]),
         Rule("i10", "Акт ще не оплачено іншим рахунком", "зовнішнє джерело", Severity.CRITICAL, 2.0,
              ["act_number", "ext:registry"], "рахунки(акт) = ∅", not_paid),
+        _fee_rule("i11", after=["i6"]),
     ]
 
 
@@ -357,11 +373,8 @@ class GraphVerificationSystem:
         self.sources = sources
         self.crm_threshold = crm_threshold
 
-    def rules_for(self, doc_type: DocType) -> list[Rule]:
-        return RULESETS[doc_type]()
-
     def evaluate(self, entity: ReportEntity) -> list[RuleResult]:
-        rules = {r.rule_id: r for r in self.rules_for(entity.doc_type)}
+        rules = {r.rule_id: r for r in RULESETS[entity.doc_type]()}
         order = topo_sort(list(rules.values()))
         ctx = Ctx(entity, self.sources, self.crm_threshold)
         results: list[RuleResult] = []
@@ -404,7 +417,3 @@ class GraphVerificationSystem:
         tw = sum(r.weight for r in active) or 1.0
         fw = sum(r.weight for r in active if not r.passed)
         return round(100.0 * s_mean * max(0.0, 1 - fw / tw), 2)
-
-
-def today() -> str:
-    return date.today().isoformat()

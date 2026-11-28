@@ -6,7 +6,6 @@
 """
 from __future__ import annotations
 
-import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -69,16 +68,13 @@ class Sources:
         with self.conn() as c:
             c.execute(sql, args)
 
-    # --- довідники (множини S_k для теоретико-множинної перевірки) ---
+    # --- зовнішні джерела (множини S_k для теоретико-множинної перевірки) ---
     def company_edrpou(self) -> str | None:
         r = self.one("SELECT edrpou FROM company LIMIT 1")
         return r["edrpou"] if r else None
 
     def counterparty_set(self) -> set[str]:
         return {r["edrpou"] for r in self.all("SELECT edrpou FROM counterparties")}
-
-    def counterparty(self, edrpou: str) -> dict[str, Any] | None:
-        return self.one("SELECT * FROM counterparties WHERE edrpou=?", edrpou)
 
     def contract(self, number: str) -> dict[str, Any] | None:
         return self.one("SELECT * FROM contracts WHERE number=?", number)
@@ -124,6 +120,3 @@ class Sources:
         cols = ",".join(row)
         qs = ",".join("?" for _ in row)
         self.exec(f"INSERT OR REPLACE INTO platform_reports ({cols}) VALUES ({qs})", *row.values())
-
-    def dump(self, table: str) -> str:
-        return json.dumps(self.all(f"SELECT * FROM {table}"), ensure_ascii=False, indent=2)

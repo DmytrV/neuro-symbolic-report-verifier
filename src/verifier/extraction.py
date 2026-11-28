@@ -29,8 +29,8 @@ FIELD_LABELS: dict[DocType, dict[str, str]] = {
         "period_start": "Початок звітного періоду (YYYY-MM-DD)",
         "period_end": "Кінець звітного періоду (YYYY-MM-DD)",
         "platform": "Майданчик (google / meta / reddit)",
-        "executor_name": "Виконавець",
-        "executor_edrpou": "ЄДРПОУ виконавця",
+        "executor_name": "Агенція (виконавець)",
+        "executor_edrpou": "ЄДРПОУ агенції",
         "customer_name": "Замовник",
         "customer_edrpou": "ЄДРПОУ замовника",
         "contract_number": "Номер договору",
@@ -46,17 +46,26 @@ FIELD_LABELS: dict[DocType, dict[str, str]] = {
     DocType.INVOICE: {
         "invoice_number": "Номер рахунку",
         "invoice_date": "Дата рахунку (YYYY-MM-DD)",
-        "executor_name": "Постачальник",
-        "executor_edrpou": "ЄДРПОУ постачальника",
-        "executor_iban": "IBAN постачальника",
+        "executor_name": "Агенція (виконавець)",
+        "executor_edrpou": "ЄДРПОУ агенції",
+        "executor_iban": "IBAN агенції",
         "customer_name": "Платник",
         "customer_edrpou": "ЄДРПОУ платника",
         "contract_number": "Номер договору",
         "act_number": "Номер акта-підстави",
+        "media_spend": "Розміщення реклами (медіабюджет), грн",
+        "agency_fee": "Винагорода агенції, грн",
         "total_net": "Разом без ПДВ, грн",
         "vat": "ПДВ, грн",
         "total_with_vat": "Всього до сплати, грн",
     },
+}
+
+# Поля, яких у документі законно може не бути (решта обов'язкові: якщо не зчитано — S_conf = 0)
+OPTIONAL: dict[DocType, set[str]] = {
+    DocType.PLATFORM_REPORT: {"account_name", "total_impressions", "total_clicks", "total_conversions", "total_spend"},
+    DocType.ACT: {"media_spend_orig", "orig_currency", "fx_rate"},
+    DocType.INVOICE: {"media_spend", "agency_fee"},
 }
 
 NUMERIC = {

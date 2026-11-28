@@ -40,7 +40,8 @@ def invoice_fields(spec: d.ActSpec, number: str, iban: str = d.CONTRACT["iban"])
     return {"fields": {"invoice_number": number, "invoice_date": "2026-12-02", "executor_name": d.AGENCY["name"],
                        "executor_edrpou": d.AGENCY["edrpou"], "executor_iban": iban,
                        "customer_name": d.COMPANY["name"], "customer_edrpou": d.COMPANY["edrpou"],
-                       "contract_number": d.CONTRACT["number"], "act_number": spec.number, "total_net": spec.net,
+                       "contract_number": d.CONTRACT["number"], "act_number": spec.number,
+                       "media_spend": spec.media_spend, "agency_fee": spec.fee, "total_net": spec.net,
                        "vat": spec.vat, "total_with_vat": spec.total},
             "items": [{"description": "Медіабюджет", "amount": spec.media_spend},
                       {"description": "Винагорода", "amount": spec.fee}]}
@@ -135,6 +136,8 @@ def test_meta_act_overbilled_is_rejected_after_tier2_confirms(env):
     assert [c[0] for c in llm.calls] == [0, 2]
     a8 = next(r for r in act.dag.results if r.rule_id == "a8")
     assert not a8.passed and a8.delta == 3000.0
+    assert act.error_origin == "document"
+    assert any(r.event == "self_correction" and r.details["origin"] == "document" for r in act.audit)
     assert src.registry_doc("act", spec.number)["status"] == "REJECTED"
 
 
@@ -145,10 +148,12 @@ def test_tier2_fixes_misread_value(env):
     misread = act_fields(spec, media_spend=158050.0)           # модель «не так» зчитала одну цифру
     llm = FakeLLM({0: [misread], 2: [{"fields": {"media_spend": spec.media_spend, "agency_fee": spec.fee}}]},
                   low={"158050.0": -0.9})
-    act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
+    act, out = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
     assert act.decision == Decision.APPROVED
     assert act.fields["media_spend"].history[0]["value"] == 158050.0
     assert act.fields["media_spend"].tier == 2
+    assert act.error_origin == "reading"
+    assert "помилка зчитування" in (out / "protocol.html").read_text()
 
 
 def test_medium_confidence_goes_to_tier1(env):
@@ -259,3 +264,64 @@ def test_scan_without_text_layer_is_classified_by_tier0(env):
                    2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}}]})
     act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_meta_scan"], tmp / "out")
     assert act.doc_type == DocType.ACT and act.decision == Decision.REJECTED
+
+
+def test_corrected_invoice_after_rejected_one_is_not_double_payment(env):
+    src, tmp, reports, docs = env
+    ingest_reports(src, tmp, reports)
+    spec = d.ACTS["reddit"]
+    llm = FakeLLM({0: [act_fields(spec), invoice_fields(spec, "РАХ-1124-R", iban=d.FAKE_IBAN),
+                       invoice_fields(spec, "РАХ-1124-R-1")],
+                   2: [{"fields": {"executor_iban": d.FAKE_IBAN}}]})
+    cas = CascadeRoutingSystem(llm, src)
+    process_file(cas, docs["act_reddit"], tmp / "out")
+    bad, _ = process_file(cas, docs["invoice_reddit_fake_iban"], tmp / "out")
+    assert bad.decision == Decision.REJECTED
+    good, _ = process_file(cas, docs["invoice_reddit_fake_iban"], tmp / "out")
+    assert good.decision == Decision.READY_TO_PAY, [r.message for r in good.dag.critical_failures]
+
+
+def test_usd_act_without_rate_is_not_silently_accepted(env):
+    src, tmp, reports, docs = env
+    ingest_reports(src, tmp, reports)
+    spec = d.ACTS["reddit"]
+    llm = FakeLLM({0: [act_fields(spec, fx_rate=None)], 2: [{"fields": {"fx_rate": None, "media_spend_orig": spec.media_spend_orig, "media_spend": spec.media_spend}}]})
+    act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_reddit"], tmp / "out")
+    assert act.decision == Decision.REJECTED
+    assert "a9" in [r.rule_id for r in act.dag.critical_failures]
+
+
+def test_usd_act_rejected_when_rate_missing_in_registry(env):
+    src, tmp, reports, docs = env
+    ingest_reports(src, tmp, reports)
+    src.exec("DELETE FROM fx_rates")
+    spec = d.ACTS["reddit"]
+    llm = FakeLLM({0: [act_fields(spec)], 2: [{"fields": {"fx_rate": spec.fx_rate, "media_spend_orig": spec.media_spend_orig, "media_spend": spec.media_spend}}]})
+    act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_reddit"], tmp / "out")
+    assert "a9" in [r.rule_id for r in act.dag.critical_failures]
+
+
+def test_invoice_with_inflated_agency_fee_is_rejected(env):
+    src, tmp, reports, docs = env
+    ingest_reports(src, tmp, reports)
+    spec = d.ACTS["google"]
+    bad = invoice_fields(spec, "РАХ-1124-G")
+    bad["fields"]["agency_fee"] = round(spec.media_spend * 0.12, 2)
+    llm = FakeLLM({0: [act_fields(spec), bad], 2: [{"fields": {"agency_fee": bad["fields"]["agency_fee"], "media_spend": spec.media_spend}}]})
+    cas = CascadeRoutingSystem(llm, src)
+    process_file(cas, docs["act_google"], tmp / "out")
+    inv, _ = process_file(cas, docs["invoice_google"], tmp / "out")
+    assert inv.decision == Decision.REJECTED
+    assert "i11" in [r.rule_id for r in inv.dag.critical_failures]
+
+
+def test_missing_required_field_lowers_confidence_and_is_reread(env):
+    src, tmp, reports, docs = env
+    ingest_reports(src, tmp, reports)
+    spec = d.ACTS["google"]
+    llm = FakeLLM({0: [act_fields(spec, executor_name=None)],
+                   2: [{"fields": {"executor_name": d.AGENCY["name"]}}]})
+    act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
+    assert [c[0] for c in llm.calls] == [0, 2]
+    assert act.value("executor_name") == d.AGENCY["name"]
+    assert act.decision == Decision.APPROVED

@@ -53,6 +53,12 @@ def decision_label(decision: Decision | None, doc_type: DocType) -> str:
     return DECISION_UA[decision]
 
 
+ERROR_ORIGIN_UA = {
+    "reading": "помилка зчитування — сильніша модель виправила значення, граф правил виконується",
+    "document": "помилка в самому документі — сильніша модель підтвердила значення, розбіжність справжня",
+}
+
+
 class Severity(str, Enum):
     CRITICAL = "critical"   # порушення => документ відхилено
     WARNING = "warning"     # порушення => прапорець «потребує уваги»
@@ -63,7 +69,6 @@ class ExtractedField(BaseModel):
     field_id: str
     label: str
     value: Any = None
-    unit: str = ""
     block_hash: str = ""
     confidence: float = Field(1.0, description="S_conf(f_i) = exp(середній logprob токенів значення)")
     entropy: float = Field(0.0, description="H_ent(f_i) — нормалізована ентропія Шеннона, 0..1")
@@ -140,9 +145,6 @@ class ConfidenceStateComponent(BaseModel):
     def cost_usd(self) -> float:
         return round(sum(c.cost_usd for c in self.calls), 6)
 
-    @property
-    def model_seconds(self) -> float:
-        return round(sum(c.seconds for c in self.calls), 2)
 
 
 class AuditTrailRecord(BaseModel):
@@ -169,6 +171,8 @@ class ReportEntity(BaseModel):
     dag: RuleDAGComponent = Field(default_factory=RuleDAGComponent)
     audit: list[AuditTrailRecord] = Field(default_factory=list)
     decision: Decision | None = None
+    error_origin: Literal["reading", "document"] | None = Field(
+        None, description="Висновок самокорекції: розбіжність через зчитування чи в самому документі")
     trust_score: float = 0.0
     total_seconds: float = 0.0
 

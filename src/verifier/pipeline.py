@@ -1,13 +1,11 @@
 """Наскрізний конвеєр: документ -> каскад -> рішення -> оновлення ERP-реєстрів -> протокол на диску."""
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
-from typing import Any
 
 from .cascade import CascadeRoutingSystem
-from .models import DOC_TYPE_UA, Decision, DocType, ReportEntity, decision_label
+from .models import Decision, DocType, ReportEntity
 from .protocol import render_protocol, summary_line
 
 
@@ -69,13 +67,3 @@ def process_file(cascade: CascadeRoutingSystem, path: Path, out_root: Path, sour
     e = cascade.process(path, source_email=source_email, doc_type=doc_type)
     out = record(e, cascade, out_root)
     return e, out
-
-
-def short(e: ReportEntity) -> dict[str, Any]:
-    return {"doc": DOC_TYPE_UA[e.doc_type], "decision": decision_label(e.decision, e.doc_type),
-            "score": e.trust_score, "cost": e.confidence.cost_usd, "tier": e.confidence.max_tier,
-            "seconds": e.total_seconds}
-
-
-def dumps(obj: Any) -> str:
-    return json.dumps(obj, ensure_ascii=False, indent=2, default=str)

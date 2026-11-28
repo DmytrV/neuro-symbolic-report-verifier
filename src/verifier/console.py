@@ -8,7 +8,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from .models import DOC_TYPE_UA, Decision, ReportEntity, decision_label
+from .models import DOC_TYPE_UA, ReportEntity, decision_label
 
 console = Console(highlight=False)
 
@@ -44,7 +44,3 @@ def show_result(e: ReportEntity, out_dir: str) -> None:
             + f"[dim]Протокол: {out_dir}/protocol.html[/dim]")
     console.print(Panel(body, border_style=c, title=e.source_file))
     console.print(t)
-
-
-def is_ok(e: ReportEntity) -> bool:
-    return e.decision in {Decision.APPROVED, Decision.READY_TO_PAY}

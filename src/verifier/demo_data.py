@@ -1,8 +1,8 @@
-"""Вигадані, але реалістичні дані для демо: довідники ERP/CRM і документи агенції.
+"""Вигадані, але реалістичні дані для демо: зовнішні джерела (ERP/CRM) і документи агенції.
 
 Сценарій: онлайн-сервіс за підпискою ТОВ «Стрімлайф Україна» купує рекламу через агенцію
 ТОВ «Діджитал Хвиля» на Google, Meta і Reddit. Листопад 2026.
-Звіти майданчиків тут — заглушки у форматі справжніх вивантажень; їх замінять знеособлені реальні.
+Звіти майданчиків тут — заглушки у форматі справжніх звітів; їх замінять знеособлені реальні.
 Акти й рахунки генеруються з підсумків звітів (у акт Meta навмисно додано 3 000 грн).
 """
 from __future__ import annotations
@@ -51,7 +51,7 @@ def r2(x: float) -> float:
     return round(x + 1e-9, 2)
 
 
-# --------------------------------------------------------------------------- довідники
+# --------------------------------------------------------------------------- зовнішні джерела
 def seed_sources(src: Sources, seed: int = 42) -> None:
     with src.conn() as c:
         for t in ("company", "counterparties", "contracts", "mediaplan", "crm_registrations", "fx_rates",
@@ -219,7 +219,7 @@ def write_act_pdf(spec: ActSpec, path: Path) -> Path:
     font, bold = _fonts()
     w, h = A4
     cv = canvas.Canvas(str(path), pagesize=A4)
-    y = _draw_header(cv, "АКТ НАДАННЯ ПОСЛУГ", spec.number, spec.date, font, bold, h)
+    y = _draw_header(cv, "АКТ ВИКОНАНИХ РОБІТ", spec.number, spec.date, font, bold, h)
     y = _party_block(cv, y, font, bold, "Виконавець:", "Замовник:")
     cv.setFont(font, 10)
     cv.drawString(50, y, f"Звітний період: 01.11.2026 – 30.11.2026. Майданчик: {spec.platform_title}.")
@@ -249,9 +249,9 @@ def write_invoice_pdf(spec: ActSpec, number: str, date: str, path: Path, iban: s
     w, h = A4
     cv = canvas.Canvas(str(path), pagesize=A4)
     y = _draw_header(cv, "РАХУНОК НА ОПЛАТУ", number, date, font, bold, h)
-    y = _party_block(cv, y, font, bold, "Постачальник:", "Платник:", iban=iban)
+    y = _party_block(cv, y, font, bold, "Виконавець:", "Платник:", iban=iban)
     cv.setFont(font, 10)
-    cv.drawString(50, y, f"Підстава: акт надання послуг № {spec.number} від {spec.date[8:10]}.{spec.date[5:7]}.{spec.date[:4]}")
+    cv.drawString(50, y, f"Підстава: акт виконаних робіт № {spec.number} від {spec.date[8:10]}.{spec.date[5:7]}.{spec.date[:4]}")
     y -= 24
     y = _table(cv, y, [(f"Розміщення реклами {spec.platform_title} (медіабюджет), листопад 2026", money(spec.media_spend)),
                        (f"Агентська винагорода {spec.fee_rate:.0%}", money(spec.fee))], font, bold)

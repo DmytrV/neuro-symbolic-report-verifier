@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html
 
-from .models import DOC_TYPE_UA, Decision, ReportEntity, decision_label
+from .models import DOC_TYPE_UA, ERROR_ORIGIN_UA, Decision, ReportEntity, decision_label
 from .llm import TIERS
 
 COLORS = {
@@ -46,6 +46,8 @@ def render_protocol(e: ReportEntity) -> str:
         f"<tr><td>Tier {c.tier}</td><td>{html.escape(c.model)}</td><td>{html.escape(c.purpose)}</td>"
         f"<td>{c.seconds:.1f} с</td><td>${c.cost_usd:.5f}</td></tr>" for c in e.confidence.calls)
     prob_html = "".join(f"<li>{html.escape(r.message)}</li>" for r in problems) or "<li>Розбіжностей не виявлено.</li>"
+    if e.error_origin:
+        prob_html += f"<li><b>Висновок самокорекції:</b> {html.escape(ERROR_ORIGIN_UA[e.error_origin])}</li>"
     last_hash = e.audit[-1].hash if e.audit else ""
     return f"""<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>{html.escape(title)}</title>
 <style>body{{font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#1d1d1f;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.45}}

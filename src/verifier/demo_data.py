@@ -269,7 +269,7 @@ def scanify(pdf_in: Path, pdf_out: Path, seed: int = 7) -> Path:
     w, h = img.size
     # розмиваємо зону таблиці, де стоять суми (права частина рядків)
     box = (int(w * 0.70), int(h * 0.30), int(w * 0.93), int(h * 0.40))
-    img.paste(img.crop(box).filter(ImageFilter.GaussianBlur(2.6)), box)
+    img.paste(img.crop(box).filter(ImageFilter.GaussianBlur(1.8)), box)
     px = img.load()
     for _ in range(int(w * h * 0.004)):
         x, yy = rng.randrange(w), rng.randrange(h)

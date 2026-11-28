@@ -106,17 +106,20 @@ class OpenRouterClient:
             payload["reasoning"] = {"effort": tier.reasoning_effort, "exclude": True}
 
         last = ""
-        t0 = time.perf_counter()
+        spent = {"cost": 0.0, "seconds": 0.0}   # вартість і час моделі за всі спроби (без пауз)
         for attempt in range(1, self.ATTEMPTS + 1):
             try:
-                return self._once(tier, payload, t0)
+                resp = self._once(tier, payload, spent)
+                resp.cost_usd, resp.seconds = round(spent["cost"], 6), round(spent["seconds"], 2)
+                return resp
             except _Transient as exc:  # 5xx, 429, таймаут, обірваний JSON — повторюємо з паузою
                 last = str(exc)
                 if attempt < self.ATTEMPTS:
                     time.sleep(self.backoff * attempt)
         raise ModelCallError(f"{last} (після {self.ATTEMPTS} спроб)")
 
-    def _once(self, tier: TierConfig, payload: dict[str, Any], t0: float) -> LLMResponse:
+    def _once(self, tier: TierConfig, payload: dict[str, Any], spent: dict[str, float]) -> LLMResponse:
+        t0 = time.perf_counter()
         try:
             r = self.http.post(OPENROUTER_URL, json=payload, headers={
                 "Authorization": f"Bearer {self.api_key}",
@@ -124,11 +127,15 @@ class OpenRouterClient:
             })
         except httpx.TransportError as exc:
             raise _Transient(f"мережа: {type(exc).__name__}: {exc}") from exc
+        finally:
+            spent["seconds"] += time.perf_counter() - t0
         if r.status_code == 429 or r.status_code >= 500:
             raise _Transient(f"OpenRouter {r.status_code}: {r.text[:300]}")
         if r.status_code >= 400:
             raise ModelCallError(f"OpenRouter {r.status_code}: {r.text[:500]}")
         raw = r.json()
+        usage = raw.get("usage") or {}
+        spent["cost"] += float(usage.get("cost") or 0.0)
         if "error" in raw:
             raise _Transient(f"OpenRouter: {raw['error']}")
         choice = raw["choices"][0]
@@ -137,11 +144,9 @@ class OpenRouterClient:
             data = _extract_json(text)
         except ValueError as exc:  # модель обірвала або зіпсувала JSON
             raise _Transient(f"модель повернула некоректний JSON: {text[:120]!r}") from exc
-        usage = raw.get("usage") or {}
         tokens = ((choice.get("logprobs") or {}).get("content")) or []
         return LLMResponse(
-            text=text, data=data, tokens=tokens, seconds=round(time.perf_counter() - t0, 2),
-            cost_usd=float(usage.get("cost") or 0.0), prompt_tokens=int(usage.get("prompt_tokens") or 0),
+            text=text, data=data, tokens=tokens, seconds=0.0, cost_usd=0.0, prompt_tokens=int(usage.get("prompt_tokens") or 0),
             completion_tokens=int(usage.get("completion_tokens") or 0), model=raw.get("model", tier.model))
 
 

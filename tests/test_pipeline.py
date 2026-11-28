@@ -341,3 +341,12 @@ def test_contract_number_read_together_with_its_date_is_understood(env):
     act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
     assert act.value("contract_number") == d.CONTRACT["number"]
     assert act.decision == Decision.APPROVED and [c[0] for c in llm.calls] == [0]
+
+
+def test_media_plan_limit_uses_hryvnia_amount_for_hryvnia_platform(env):
+    src, tmp, reports, docs = env
+    ingest_reports(src, tmp, reports)
+    spec = d.ACTS["google"]
+    llm = FakeLLM({0: [act_fields(spec, media_spend_orig=999999.0)]})   # вигадана «сума у валюті»
+    act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
+    assert act.decision == Decision.APPROVED, [r.message for r in act.dag.warnings]

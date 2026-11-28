@@ -256,7 +256,9 @@ def _act_rules() -> list[Rule]:
 
     def budget_ok(c: Ctx) -> Outcome:
         b = c.src.budget(c.period, c.platform)
-        spend = c.num("media_spend_orig") or c.num("media_spend")
+        r = c.src.platform_report(c.platform, c.period)
+        foreign = r is not None and r["currency"] != "UAH"   # валюту визначає звіт майданчика, як і в a9
+        spend = c.num("media_spend_orig") if foreign else c.num("media_spend")
         if not b or spend is None:
             return Outcome(False, None, spend, message="у медіаплані немає ліміту на цей майданчик/місяць")
         ok = spend <= b["budget"] * 1.05

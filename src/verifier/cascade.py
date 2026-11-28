@@ -25,6 +25,7 @@ from .extraction import (
     SYSTEM,
     coerce,
     coerce_items,
+    confidence_fields,
     extraction_prompt,
     reread_prompt,
     schema_for,
@@ -186,8 +187,7 @@ class CascadeRoutingSystem:
                          h_ent=f.entropy, block=f.block_hash)
 
     def _confidence_fields(self, e: ReportEntity) -> list[ExtractedField]:
-        """Поля, що впливають на впевненість: зчитані та обов'язкові незчитані (S_conf = 0)."""
-        return [f for f in e.fields.values() if f.value is not None or f.field_id not in OPTIONAL[e.doc_type]]
+        return confidence_fields(e.fields, e.doc_type)
 
     def _update_conf_state(self, e: ReportEntity) -> None:
         fs = self._confidence_fields(e)

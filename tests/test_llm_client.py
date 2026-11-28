@@ -49,3 +49,11 @@ def test_client_error_is_not_retried():
     with pytest.raises(ModelCallError, match="401"):
         c.complete(TIERS[0], "s", "u", [], {})
     assert len(calls) == 1
+
+
+def test_cost_of_failed_attempts_is_counted():
+    broken = json.loads(json.dumps(OK))
+    broken["choices"][0]["message"]["content"] = '{"fields": '
+    broken["usage"]["cost"] = 0.0002
+    c, _ = client([broken, OK])
+    assert c.complete(TIERS[0], "s", "u", [], {}).cost_usd == pytest.approx(0.0003)

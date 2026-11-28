@@ -302,7 +302,7 @@ def write_documents(folder: Path) -> dict[str, Path]:
         "act_reddit": write_act_pdf(ACTS["reddit"], folder / "Акт_АКТ-2611-03_Reddit.pdf"),
         "invoice_reddit_fake_iban": write_invoice_pdf(ACTS["reddit"], "РАХ-2611-03", "2026-12-02",
                                                       folder / "Рахунок_РАХ-2611-03_Reddit.pdf", iban=FAKE_IBAN),
-        "act_reddit_fee12": write_act_pdf(ACTS["reddit_fee12"], folder / "Акт_АКТ-2611-04_Reddit_комісія12.pdf"),
+        "act_reddit_fee12": write_act_pdf(ACTS["reddit_fee12"], folder / "Акт_АКТ-2611-04_Reddit_винагорода12.pdf"),
     }
     clean = write_act_pdf(ACTS["meta"], folder / "_meta_clean.pdf")
     out["act_meta_scan"] = scanify(clean, folder / "Акт_АКТ-2611-02_Meta_скан.pdf")

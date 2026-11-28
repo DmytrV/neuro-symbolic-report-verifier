@@ -3,23 +3,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from factories import act_fields, invoice_fields, report_fields
-from fake_llm import FakeLLM
+from factories import scripted_prepare_demo as scripted
 
-from verifier import demo_data as d
 from verifier.cascade import CascadeRoutingSystem
 from verifier.demo import prepare_demo
 from verifier.sources import Sources
-
-
-def scripted() -> FakeLLM:
-    r, v = d.ACTS["reddit"], d.ACTS["reddit_fee12"]
-    return FakeLLM({
-        0: [report_fields("google"), report_fields("meta"), report_fields("reddit"),
-            act_fields(v), act_fields(r), invoice_fields(r, "РАХ-2611-03", iban=d.FAKE_IBAN)],
-        2: [{"fields": {"agency_fee": v.fee, "media_spend": v.media_spend}},
-            {"fields": {"executor_iban": d.FAKE_IBAN}}],
-    })
 
 
 def state(src: Sources) -> dict:
@@ -36,7 +24,7 @@ def test_prepare_demo_reaches_the_agreed_starting_state(tmp_path: Path):
         "google_ads_campaigns_2026-11.csv": "APPROVED",
         "meta_ads_raw_2026-11.xlsx": "NEEDS_REVIEW",
         "reddit_ads_report_2026-11.csv": "APPROVED",
-        "Акт_АКТ-2611-04_Reddit_комісія12.pdf": "REJECTED",
+        "Акт_АКТ-2611-04_Reddit_винагорода12.pdf": "REJECTED",
         "Акт_АКТ-2611-03_Reddit.pdf": "APPROVED",
         "Рахунок_РАХ-2611-03_Reddit.pdf": "REJECTED",
     }

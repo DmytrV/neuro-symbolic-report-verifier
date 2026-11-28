@@ -54,3 +54,13 @@ def ingest_reports(src, tmp, reports):
     llm = FakeLLM({0: [report_fields("google"), report_fields("meta"), report_fields("reddit")]})
     cas = CascadeRoutingSystem(llm, src)
     return [process_file(cas, p, tmp / "out", doc_type=DocType.PLATFORM_REPORT)[0] for p in reports]
+
+
+def scripted_prepare_demo() -> FakeLLM:
+    r, v = d.ACTS["reddit"], d.ACTS["reddit_fee12"]
+    return FakeLLM({
+        0: [report_fields("google"), report_fields("meta"), report_fields("reddit"),
+            act_fields(v), act_fields(r), invoice_fields(r, "РАХ-2611-03", iban=d.FAKE_IBAN)],
+        2: [{"fields": {"agency_fee": v.fee, "media_spend": v.media_spend}},
+            {"fields": {"executor_iban": d.FAKE_IBAN}}],
+    })

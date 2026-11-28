@@ -207,7 +207,7 @@ banner "Налаштування демо: OpenRouter, Gmail, GitHub"
 
 # ── 1 ────────────────────────────────────────────────────────────────────
 stage "OpenRouter: ключ API"
-say "Ключ уже створено (Desert, ліміт \$50/міс). Якщо треба — сторінка ключів:"
+say "Створи ключ (або візьми вже створений) на сторінці ключів OpenRouter:"
 open_url "https://openrouter.ai/settings/keys"
 step "Скопіюй ключ, що починається з sk-or-v1- (показується лише один раз при створенні)."
 ask_secret OPENROUTER_API_KEY "Встав ключ OpenRouter (не видно на екрані):"
@@ -271,7 +271,9 @@ from verifier.mail import imap_utf7
 load_dotenv(".env")
 m = imaplib.IMAP4_SSL("imap.gmail.com")
 m.login(os.environ["GMAIL_ADDRESS"], os.environ["GMAIL_APP_PASSWORD"])
-missing = [l for l in ("На перевірку", "Перевірено", "Відхилено") if m.select(f'"{imap_utf7(l)}"')[0] != "OK"]
+labels = [os.environ.get(k, d) for k, d in (("GMAIL_LABEL_IN", "На перевірку"), ("GMAIL_LABEL_OK", "Перевірено"),
+                                            ("GMAIL_LABEL_BAD", "Відхилено"))]
+missing = [l for l in labels if m.select(f'"{imap_utf7(l)}"')[0] != "OK"]
 m.logout()
 raise SystemExit(f"не знайдено міток: {', '.join(missing)}" if missing else 0)
 PY

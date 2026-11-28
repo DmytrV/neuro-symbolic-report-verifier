@@ -188,6 +188,11 @@ LOOKALIKE = str.maketrans("ABCEHKMOPTXaceopx", "АВСЕНКМОРТХасеор
 DOC_NUMBERS = {"act_number", "invoice_number", "contract_number"}
 
 
+def confidence_fields(fields: dict[str, Any], doc_type: DocType) -> list[Any]:
+    """Поля, що впливають на впевненість: зчитані та обов'язкові незчитані (S_conf = 0)."""
+    return [f for f in fields.values() if f.value is not None or f.field_id not in OPTIONAL[doc_type]]
+
+
 def canon_doc_number(v: str) -> str:
     """Номер документа в канонічному вигляді: кирилиця замість латинських двійників, без пробілів."""
     v = re.split(r"\s+(?:від|from|dated)\s+", v.strip(), maxsplit=1, flags=re.IGNORECASE)[0]  # «№ … від 15.01.2026»

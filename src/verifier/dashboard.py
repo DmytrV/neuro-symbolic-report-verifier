@@ -14,7 +14,7 @@ import streamlit as st
 
 from verifier.audit import EVENT_UA
 from verifier.cascade import TAU_HIGH, TAU_LOW
-from verifier.extraction import OPTIONAL
+from verifier.extraction import confidence_fields
 from verifier.fmt import money
 from verifier.llm import TIERS
 from verifier.models import (
@@ -141,7 +141,7 @@ def details(entities: list[ReportEntity]) -> None:
 
     st.markdown("**Зчитані поля** — впевненість S_conf і модель, що дала остаточне значення")
     # зчитані поля + обов'язкові незчитані (S_conf = 0): саме через них документ міг піти на Tier 2
-    fields = [f for f in e.fields.values() if f.value is not None or f.field_id not in OPTIONAL[e.doc_type]]
+    fields = confidence_fields(e.fields, e.doc_type)
     fig = go.Figure(go.Bar(
         x=[f.confidence for f in fields], y=[f.label for f in fields], orientation="h",
         marker_color=[GREEN if f.confidence >= TAU_HIGH else AMBER if f.confidence >= TAU_LOW else RED

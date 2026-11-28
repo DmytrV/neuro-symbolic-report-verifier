@@ -86,7 +86,7 @@ def test_watch_without_mail_settings_explains(workdir, capsys, monkeypatch):
 
 
 def test_prepare_demo_command_prints_starting_state(workdir, capsys):
-    from test_prepare_demo import scripted
+    from factories import scripted_prepare_demo as scripted
     capsys.readouterr()
     assert run(["prepare-demo"], scripted()) == 0
     out = capsys.readouterr().out

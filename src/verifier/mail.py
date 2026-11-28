@@ -226,7 +226,11 @@ class GmailMailbox:
         try:
             m.select(f'"{imap_utf7(remove)}"')
             m.uid("STORE", msg.uid, "+X-GM-LABELS", f'("{imap_utf7(add)}")')
-            m.uid("STORE", msg.uid, "-X-GM-LABELS", f'("{imap_utf7(remove)}")')
+            # Gmail не знімає мітку відкритої папки через -X-GM-LABELS (відповідає OK і нічого не робить).
+            # Задокументований спосіб: позначити лист видаленим у папці-мітці й виконати UID EXPUNGE —
+            # знімається лише ця мітка, сам лист лишається у «Вхідних» і під іншими мітками.
+            m.uid("STORE", msg.uid, "+FLAGS", r"(\Deleted)")
+            m.uid("EXPUNGE", msg.uid)
         finally:
             m.logout()
 

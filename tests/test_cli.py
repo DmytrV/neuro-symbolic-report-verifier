@@ -83,3 +83,11 @@ def test_watch_without_mail_settings_explains(workdir, capsys, monkeypatch):
     monkeypatch.delenv("GMAIL_ADDRESS", raising=False)
     assert run(["watch", "--once"], FakeLLM({})) == 2
     assert "GMAIL_ADDRESS" in capsys.readouterr().out
+
+
+def test_prepare_demo_command_prints_starting_state(workdir, capsys):
+    from test_prepare_demo import scripted
+    capsys.readouterr()
+    assert run(["prepare-demo"], scripted()) == 0
+    out = capsys.readouterr().out
+    assert "Стартовий стан демо" in out and "ПОТРЕБУЄ УВАГИ" in out and "ВІДХИЛЕНО" in out

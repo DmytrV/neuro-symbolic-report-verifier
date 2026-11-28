@@ -288,6 +288,10 @@ ACTS = {
                     r2(sum(m[5] for m in META) + 3000.00)),          # +3 000 грн проти звіту Meta
     "reddit": ActSpec("АКТ-1124-R", "2026-12-01", "reddit", "Reddit Ads",
                       r2(sum(r[4] for r in REDDIT) * USD_RATE), r2(sum(r[4] for r in REDDIT)), "USD", USD_RATE),
+    # варіант для підготовки демо: агенція порахувала винагороду 12 % замість 10 % за договором
+    "reddit_fee12": ActSpec("АКТ-1124-R-К", "2026-12-01", "reddit", "Reddit Ads",
+                            r2(sum(r[4] for r in REDDIT) * USD_RATE), r2(sum(r[4] for r in REDDIT)), "USD", USD_RATE,
+                            fee_rate=0.12),
 }
 
 
@@ -300,6 +304,7 @@ def write_documents(folder: Path) -> dict[str, Path]:
         "act_reddit": write_act_pdf(ACTS["reddit"], folder / "Акт_АКТ-1124-R_Reddit.pdf"),
         "invoice_reddit_fake_iban": write_invoice_pdf(ACTS["reddit"], "РАХ-1124-R", "2026-12-02",
                                                       folder / "Рахунок_РАХ-1124-R_Reddit.pdf", iban=FAKE_IBAN),
+        "act_reddit_fee12": write_act_pdf(ACTS["reddit_fee12"], folder / "Акт_АКТ-1124-R-К_Reddit_комісія12.pdf"),
     }
     clean = write_act_pdf(ACTS["meta"], folder / "_meta_clean.pdf")
     out["act_meta_scan"] = scanify(clean, folder / "Акт_АКТ-1124-M_Meta_скан.pdf")

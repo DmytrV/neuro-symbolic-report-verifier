@@ -4,6 +4,7 @@
   gen                     — згенерувати звіти-заглушки, акти виконаних робіт і рахунки агенції
   verify ФАЙЛ [--type T]  — перевірити один документ і записати протокол
   watch [--once]          — стежити за міткою «На перевірку» в Gmail
+  prepare-demo            — обнулити базу й підготувати стартовий стан демо
   dashboard               — живий дашборд у браузері
 """
 from __future__ import annotations
@@ -105,6 +106,31 @@ def cmd_watch(args: argparse.Namespace, llm: LLMClient | None) -> int:
     return 0
 
 
+def cmd_prepare_demo(_: argparse.Namespace, llm: LLMClient | None) -> int:
+    from rich.table import Table
+
+    from .demo import prepare_demo
+    from .models import decision_label
+    cascade = _cascade(llm)
+    if cascade is None:
+        return 2
+    console.rule("[bold]Підготовка демо")
+    try:
+        done = prepare_demo(cascade, DATA, OUT)
+    except ModelCallError as exc:
+        console.print(f"[bold red]Збій моделі або мережі:[/] {exc}")
+        return 1
+    t = Table(title="Стартовий стан демо", header_style="bold")
+    for col in ("Документ", "Тип", "Рішення", "Tier", "$", "с"):
+        t.add_column(col)
+    for e in done:
+        t.add_row(e.source_file, DOC_TYPE_UA[e.doc_type], decision_label(e.decision, e.doc_type),
+                  str(e.confidence.max_tier), f"{e.confidence.cost_usd:.4f}", f"{e.total_seconds:.1f}")
+    console.print(t)
+    console.print("[green]Готово.[/] Живі листи: акт Google, рахунок Google, акт Meta — у data/mail_attachments/")
+    return 0
+
+
 def cmd_dashboard(_: argparse.Namespace, __: LLMClient | None) -> int:
     app = Path(__file__).with_name("dashboard.py")
     env = {**os.environ, "VERIFIER_DB": str(DB.resolve())}
@@ -127,6 +153,8 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--every", type=float, help="інтервал опитування, с (за замовчуванням 15)")
     w.add_argument("--once", action="store_true", help="один цикл перевірки і вихід")
     w.set_defaults(func=cmd_watch)
+    sub.add_parser("prepare-demo", help="обнулити й підготувати стартовий стан демо (звіти, Reddit-пакет)"
+                   ).set_defaults(func=cmd_prepare_demo)
     sub.add_parser("dashboard", help="відкрити живий дашборд у браузері").set_defaults(func=cmd_dashboard)
     return p
 

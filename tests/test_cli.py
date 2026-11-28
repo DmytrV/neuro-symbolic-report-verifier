@@ -91,3 +91,12 @@ def test_prepare_demo_command_prints_starting_state(workdir, capsys):
     assert run(["prepare-demo"], scripted()) == 0
     out = capsys.readouterr().out
     assert "Стартовий стан демо" in out and "ПОТРЕБУЄ УВАГИ" in out and "ВІДХИЛЕНО" in out
+
+
+def test_doctor_reports_each_missing_setting(workdir, capsys, monkeypatch):
+    for k in ("OPENROUTER_API_KEY", "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD"):
+        monkeypatch.delenv(k, raising=False)
+    assert cli.main(["doctor"]) == 1
+    out = capsys.readouterr().out
+    assert "OPENROUTER_API_KEY" in out and "GMAIL_ADDRESS" in out
+    assert "База ERP/CRM" in out and "✓" in out          # база після seed — на місці

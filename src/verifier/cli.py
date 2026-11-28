@@ -6,6 +6,7 @@
   watch [--once]          — стежити за міткою «На перевірку» в Gmail
   prepare-demo            — обнулити базу й підготувати стартовий стан демо
   dashboard               — живий дашборд у браузері
+  doctor                  — самоперевірка перед демо
 """
 from __future__ import annotations
 
@@ -131,6 +132,69 @@ def cmd_prepare_demo(_: argparse.Namespace, llm: LLMClient | None) -> int:
     return 0
 
 
+def cmd_doctor(_: argparse.Namespace, __: LLMClient | None) -> int:
+    """Самоперевірка перед демо: ключ, пошта, мітки, база, документи, шрифти."""
+    import httpx
+
+    from .mail import Labels, imap_utf7
+    results: list[tuple[bool, str, str]] = []
+
+    def check(name: str, fn) -> None:  # type: ignore[no-untyped-def]
+        try:
+            ok, detail = fn()
+        except Exception as exc:  # будь-яка помилка — це «не пройдено» з поясненням
+            ok, detail = False, f"{type(exc).__name__}: {exc}"
+        results.append((ok, name, detail))
+
+    def openrouter() -> tuple[bool, str]:
+        key = os.getenv("OPENROUTER_API_KEY", "")
+        if not key or key.startswith("sk-or-v1-..."):
+            return False, "OPENROUTER_API_KEY не задано в .env"
+        r = httpx.get("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"}, timeout=20)
+        if r.status_code != 200:
+            return False, f"OpenRouter відповів {r.status_code}"
+        d = r.json().get("data", {})
+        return True, f"ліміт ${d.get('limit')}, залишок ${d.get('limit_remaining')}"
+
+    def gmail() -> tuple[bool, str]:
+        a, p = os.getenv("GMAIL_ADDRESS", ""), os.getenv("GMAIL_APP_PASSWORD", "")
+        if not a or not p:
+            return False, "GMAIL_ADDRESS / GMAIL_APP_PASSWORD не задано в .env"
+        m = imaplib.IMAP4_SSL("imap.gmail.com")
+        m.login(a, p)
+        labels = Labels.from_env()
+        missing = [lb for lb in (labels.inbox, labels.ok, labels.bad) if m.select(f'"{imap_utf7(lb)}"')[0] != "OK"]
+        m.logout()
+        return (not missing), ("вхід і мітки — гаразд" if not missing else f"немає міток: {', '.join(missing)}")
+
+    def database() -> tuple[bool, str]:
+        if not DB.exists():
+            return False, "бази немає — виконайте `verifier prepare-demo`"
+        src = Sources(DB)
+        n = src.one("SELECT COUNT(*) AS n FROM contracts")
+        return bool(n and n["n"]), f"{DB} · звітів майданчиків: {len(src.all('SELECT * FROM platform_reports'))}"
+
+    def documents() -> tuple[bool, str]:
+        need = ["Акт_АКТ-2611-01_Google.pdf", "Рахунок_РАХ-2611-01_Google.pdf", "Акт_АКТ-2611-02_Meta_скан.pdf"]
+        missing = [f for f in need if not (DATA / "mail_attachments" / f).exists()]
+        return (not missing), ("3 документи для листів на місці" if not missing else f"немає: {', '.join(missing)}")
+
+    def fonts() -> tuple[bool, str]:
+        f = Path("/System/Library/Fonts/Supplemental/Arial.ttf")
+        return f.exists(), "Arial для генерації PDF" if f.exists() else "немає Arial.ttf (потрібен для `verifier gen`)"
+
+    check("OpenRouter", openrouter)
+    check("Gmail", gmail)
+    check("База ERP/CRM", database)
+    check("Документи демо", documents)
+    check("Шрифти", fonts)
+    for ok, name, detail in results:
+        console.print(f"  {'[green]✓[/]' if ok else '[red]✗[/]'} [bold]{name}[/] — {detail}")
+    bad = [r for r in results if not r[0]]
+    console.print("[green]Усе готово до демо.[/]" if not bad else f"[red]Не готово: {len(bad)}[/]")
+    return 0 if not bad else 1
+
+
 def cmd_dashboard(_: argparse.Namespace, __: LLMClient | None) -> int:
     app = Path(__file__).with_name("dashboard.py")
     env = {**os.environ, "VERIFIER_DB": str(DB.resolve())}
@@ -156,6 +220,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("prepare-demo", help="обнулити й підготувати стартовий стан демо (звіти, Reddit-пакет)"
                    ).set_defaults(func=cmd_prepare_demo)
     sub.add_parser("dashboard", help="відкрити живий дашборд у браузері").set_defaults(func=cmd_dashboard)
+    sub.add_parser("doctor", help="самоперевірка перед демо: ключ, пошта, мітки, база, документи"
+                   ).set_defaults(func=cmd_doctor)
     return p
 
 

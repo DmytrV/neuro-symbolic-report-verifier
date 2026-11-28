@@ -121,7 +121,10 @@ uv run verifier prepare-demo # обнулити й підготувати ста
 uv run verifier verify data/mail_attachments/Акт_АКТ-2611-01_Google.pdf
 uv run verifier watch        # стежити за міткою «На перевірку» в Gmail
 uv run verifier dashboard    # живий дашборд у браузері
+uv run verifier doctor       # самоперевірка: ключ, пошта, мітки, база, документи
 ```
+
+Розгортання на іншому Mac — [docs/laptop-setup.md](docs/laptop-setup.md).
 
 Кожна перевірка пише в `output/<документ>/` протокол (`protocol.html`), результат (`result.json`)
 і журнал аудиту (`audit.jsonl`).

@@ -71,12 +71,20 @@ def _extract_json(text: str) -> dict[str, Any]:
     return json.loads(t[a : b + 1])
 
 
+class _Transient(Exception):
+    """Тимчасовий збій: варто повторити запит."""
+
+
 class OpenRouterClient:
-    def __init__(self, api_key: str | None = None):
+    ATTEMPTS = 3
+
+    def __init__(self, api_key: str | None = None, transport: httpx.BaseTransport | None = None,
+                 backoff: float = 1.5):
         self.api_key = api_key or os.getenv("OPENROUTER_API_KEY", "")
         if not self.api_key:
             raise ModelCallError("OPENROUTER_API_KEY не задано (див. .env.example)")
-        self.http = httpx.Client(timeout=180)
+        self.http = httpx.Client(timeout=180, transport=transport)
+        self.backoff = backoff
 
     def complete(self, tier: TierConfig, system: str, user_text: str, images_b64: list[str],
                  schema: dict[str, Any]) -> LLMResponse:
@@ -97,24 +105,42 @@ class OpenRouterClient:
         if tier.reasoning_effort:
             payload["reasoning"] = {"effort": tier.reasoning_effort, "exclude": True}
 
+        last = ""
         t0 = time.perf_counter()
-        r = self.http.post(OPENROUTER_URL, json=payload, headers={
-            "Authorization": f"Bearer {self.api_key}",
-            "X-Title": "Diploma report verifier",
-        })
-        seconds = time.perf_counter() - t0
+        for attempt in range(1, self.ATTEMPTS + 1):
+            try:
+                return self._once(tier, payload, t0)
+            except _Transient as exc:  # 5xx, 429, таймаут, обірваний JSON — повторюємо з паузою
+                last = str(exc)
+                if attempt < self.ATTEMPTS:
+                    time.sleep(self.backoff * attempt)
+        raise ModelCallError(f"{last} (після {self.ATTEMPTS} спроб)")
+
+    def _once(self, tier: TierConfig, payload: dict[str, Any], t0: float) -> LLMResponse:
+        try:
+            r = self.http.post(OPENROUTER_URL, json=payload, headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "X-Title": "Diploma report verifier",
+            })
+        except httpx.TransportError as exc:
+            raise _Transient(f"мережа: {type(exc).__name__}: {exc}") from exc
+        if r.status_code == 429 or r.status_code >= 500:
+            raise _Transient(f"OpenRouter {r.status_code}: {r.text[:300]}")
         if r.status_code >= 400:
             raise ModelCallError(f"OpenRouter {r.status_code}: {r.text[:500]}")
         raw = r.json()
         if "error" in raw:
-            raise ModelCallError(f"OpenRouter: {raw['error']}")
-
+            raise _Transient(f"OpenRouter: {raw['error']}")
         choice = raw["choices"][0]
         text = choice["message"].get("content") or ""
+        try:
+            data = _extract_json(text)
+        except ValueError as exc:  # модель обірвала або зіпсувала JSON
+            raise _Transient(f"модель повернула некоректний JSON: {text[:120]!r}") from exc
         usage = raw.get("usage") or {}
         tokens = ((choice.get("logprobs") or {}).get("content")) or []
         return LLMResponse(
-            text=text, data=_extract_json(text), tokens=tokens, seconds=round(seconds, 2),
+            text=text, data=data, tokens=tokens, seconds=round(time.perf_counter() - t0, 2),
             cost_usd=float(usage.get("cost") or 0.0), prompt_tokens=int(usage.get("prompt_tokens") or 0),
             completion_tokens=int(usage.get("completion_tokens") or 0), model=raw.get("model", tier.model))
 

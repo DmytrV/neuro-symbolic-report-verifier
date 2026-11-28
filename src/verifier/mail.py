@@ -225,7 +225,9 @@ class GmailMailbox:
         m = self._imap()
         try:
             m.select(f'"{imap_utf7(remove)}"')
-            m.uid("STORE", msg.uid, "+X-GM-LABELS", f'("{imap_utf7(add)}")')
+            status, _ = m.uid("STORE", msg.uid, "+X-GM-LABELS", f'("{imap_utf7(add)}")')
+            if status != "OK":  # без нової мітки старої не знімаємо — інакше лист можна загубити
+                raise RuntimeError(f"не вдалося поставити мітку «{add}»")
             # Gmail не знімає мітку відкритої папки через -X-GM-LABELS (відповідає OK і нічого не робить).
             # Задокументований спосіб: позначити лист видаленим у папці-мітці й виконати UID EXPUNGE —
             # знімається лише ця мітка, сам лист лишається у «Вхідних» і під іншими мітками.

@@ -17,10 +17,29 @@ from typing import Any, Callable
 
 from . import audit
 from .confidence import metrics_by_path
-from .extraction import (CLASSIFY_SCHEMA, FIELD_LABELS, OPTIONAL, SYSTEM, coerce, coerce_items, extraction_prompt,
-                         reread_prompt, schema_for)
+from .extraction import (
+    CLASSIFY_SCHEMA,
+    FIELD_LABELS,
+    OPTIONAL,
+    SYSTEM,
+    coerce,
+    coerce_items,
+    extraction_prompt,
+    reread_prompt,
+    schema_for,
+)
 from .llm import TIERS, LLMClient, LLMResponse, ModelCallError
-from .models import (DOC_TYPE_UA, ERROR_ORIGIN_UA, ErrorOrigin, Decision, decision_label, DocType, ExtractedField, ModelCall, ReportEntity)
+from .models import (
+    DOC_TYPE_UA,
+    ERROR_ORIGIN_UA,
+    Decision,
+    DocType,
+    ErrorOrigin,
+    ExtractedField,
+    ModelCall,
+    ReportEntity,
+    decision_label,
+)
 from .parsing import LayoutParsingSystem
 from .rules import GraphVerificationSystem
 from .sources import Sources
@@ -90,11 +109,19 @@ class CascadeRoutingSystem:
 
     # ------------------------------------------------------------------ main
     def process(self, path: Path, source_email: str | None = None, doc_type: DocType | None = None) -> ReportEntity:
-        t_start = time.perf_counter()
-        path = Path(path)
         e = ReportEntity(doc_id=f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}",
-                         doc_type=doc_type or DocType.ACT, source_file=path.name, source_email=source_email)
-        audit.append(e, "received", "system", file=path.name, email=source_email)
+                         doc_type=doc_type or DocType.ACT, source_file=Path(path).name, source_email=source_email)
+        try:
+            return self._process(e, Path(path), doc_type)
+        except ModelCallError as exc:
+            audit.append(e, "model_error", "CascadeRoutingSystem", error=str(exc))
+            self._emit(e, "error", f"Збій: {exc}")
+            exc.entity = e
+            raise
+
+    def _process(self, e: ReportEntity, path: Path, doc_type: DocType | None) -> ReportEntity:
+        t_start = time.perf_counter()
+        audit.append(e, "received", "system", file=path.name, email=e.source_email)
 
         # 1. структурний розбір
         e.blocks = self.parser.parse(path)

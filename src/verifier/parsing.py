@@ -13,6 +13,7 @@ import io
 from pathlib import Path
 from typing import Literal
 
+from .fmt import money
 from .models import LayoutBlockComponent
 
 
@@ -33,8 +34,7 @@ class DocumentLayoutMap:
         if value is not None and self.blocks:
             variants = {str(value)}
             if isinstance(value, float):
-                variants |= {f"{value:.2f}", f"{value:,.2f}".replace(",", " ").replace(".", ","),
-                             f"{value:,.2f}"}
+                variants |= {f"{value:.2f}", money(value), f"{value:,.2f}"}
             for h, b in self.blocks.items():
                 if any(v and v in b.content for v in variants):
                     return h

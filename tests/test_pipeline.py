@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 from fake_llm import FakeLLM
 
-from verifier import audit, demo_data as d
+from verifier import audit
+from verifier import demo_data as d
 from verifier.cascade import CascadeRoutingSystem
 from verifier.confidence import metrics_by_path
 from verifier.models import Decision, DocType
@@ -197,6 +198,7 @@ def test_invoice_for_rejected_act_is_blocked(env):
 
 def test_network_failure_gives_readable_error_and_records_nothing(env):
     import httpx
+
     from verifier.llm import ModelCallError
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)

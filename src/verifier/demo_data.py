@@ -12,6 +12,7 @@ import random
 from dataclasses import dataclass
 from pathlib import Path
 
+from .fmt import money
 from .sources import Sources
 
 COMPANY = {"edrpou": "45102938", "name": "ТОВ «Стрімлайф Україна»"}
@@ -147,10 +148,6 @@ class ActSpec:
     @property
     def total(self) -> float:
         return r2(self.net + self.vat)
-
-
-def money(x: float) -> str:
-    return f"{x:,.2f}".replace(",", " ").replace(".", ",")
 
 
 def _fonts() -> tuple[str, str]:

@@ -16,6 +16,7 @@ STAGE_STYLE = {
     "mail": ("✉", "bold cyan"), "parse": ("▦", "white"), "classify": ("◆", "white"),
     "tier0": ("T0", "bold green"), "tier1": ("T1", "bold yellow"), "tier2": ("T2", "bold magenta"),
     "dag": ("G", "bold blue"), "rule": ("", "red"), "route": ("→", "bold white"), "decision": ("■", "bold"),
+    "error": ("✗", "bold red"),
 }
 
 

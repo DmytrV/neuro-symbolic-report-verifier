@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import html
 
-from .models import DOC_TYPE_UA, ERROR_ORIGIN_UA, Decision, ReportEntity, decision_label
+from .fmt import money
 from .llm import TIERS
+from .models import DOC_TYPE_UA, ERROR_ORIGIN_UA, Decision, ReportEntity, decision_label
 
 COLORS = {
     Decision.APPROVED: ("#0f7a3d", "#e6f4ea"),
@@ -16,7 +17,7 @@ COLORS = {
 
 def _fmt(v: object) -> str:
     if isinstance(v, float):
-        return f"{v:,.2f}".replace(",", " ")
+        return money(v)
     return html.escape("—" if v is None else str(v))
 
 

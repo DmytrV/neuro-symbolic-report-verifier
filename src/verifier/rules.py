@@ -13,6 +13,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from .fmt import money
 from .models import Decision, DocType, ReportEntity, RuleCategory, RuleResult, Severity
 from .sources import Sources
 
@@ -77,7 +78,7 @@ def _money_eq(name: str, expected: float | None, actual: float | None, eps: floa
     d = round(actual - expected, 2)
     ok = abs(d) <= eps
     return Outcome(ok, round(expected, 2), round(actual, 2), d,
-                   "" if ok else f"{name}: очікується {expected:,.2f}, у документі {actual:,.2f} (Δ = {d:+,.2f})")
+                   "" if ok else f"{name}: очікується {money(expected)}, у документі {money(actual)} (Δ = {'+' if d > 0 else '−'}{money(abs(d))})")
 
 
 def skip(msg: str) -> Outcome:
@@ -129,7 +130,7 @@ def _report_rules() -> list[Rule]:
             return Outcome(False, None, spend, None, "у медіаплані немає ліміту на цей майданчик/місяць")
         ok = spend <= b["budget"] * 1.05
         return Outcome(ok, b["budget"], round(spend, 2), round(spend - b["budget"], 2),
-                       "" if ok else f"витрати {spend:,.2f} перевищують ліміт медіаплану {b['budget']:,.2f} понад 5 %")
+                       "" if ok else f"витрати {money(spend)} перевищують ліміт медіаплану {money(b['budget'])} понад 5 %")
 
     return [
         Rule("r1", "Кліків не більше, ніж показів", "логіка", Severity.CRITICAL, 1.5,
@@ -259,7 +260,7 @@ def _act_rules() -> list[Rule]:
             return Outcome(False, None, spend, message="у медіаплані немає ліміту на цей майданчик/місяць")
         ok = spend <= b["budget"] * 1.05
         return Outcome(ok, b["budget"], spend, round(spend - b["budget"], 2),
-                       "" if ok else f"витрати {spend:,.2f} понад ліміт медіаплану {b['budget']:,.2f}")
+                       "" if ok else f"витрати {money(spend)} понад ліміт медіаплану {money(b['budget'])}")
 
     def not_duplicate(c: Ctx) -> Outcome:
         r = c.src.registry_doc("act", c.s("act_number"))

@@ -14,7 +14,14 @@ import streamlit as st
 
 from verifier.fmt import money
 from verifier.llm import TIERS
-from verifier.models import DOC_TYPE_UA, DocType, ReportEntity, Severity, decision_label
+from verifier.models import (
+    DOC_TYPE_UA,
+    Decision,
+    DocType,
+    ReportEntity,
+    Severity,
+    decision_label,
+)
 from verifier.sources import Sources
 
 DB = Path(os.getenv("VERIFIER_DB", "data/db/verifier.sqlite"))
@@ -37,7 +44,6 @@ def decision_badge(row: dict) -> str:
     if not row["decision"]:
         return "⚠️ ЗБІЙ"
     icon = {"APPROVED": "✅", "READY_TO_PAY": "💳", "NEEDS_REVIEW": "🟡", "REJECTED": "⛔"}[row["decision"]]
-    from verifier.models import Decision
     return f"{icon} {decision_label(Decision(row['decision']), DocType(row['doc_type']))}"
 
 

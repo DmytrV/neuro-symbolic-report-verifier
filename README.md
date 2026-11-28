@@ -113,7 +113,7 @@ flowchart LR
 ```bash
 git clone <цей репозиторій> && cd <папка>
 uv sync                      # Python 3.12 + залежності
-cp .env.example .env         # вписати OPENROUTER_API_KEY (і Gmail для демо з поштою)
+./scripts/setup-demo.sh      # майстер: ключ OpenRouter, Gmail (пароль застосунку, мітки), GitHub
 
 uv run verifier seed         # наповнити зовнішні джерела (ERP/CRM) демо-даними
 uv run verifier gen          # згенерувати звіти майданчиків, акти й рахунки агенції

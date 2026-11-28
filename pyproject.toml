@@ -1,0 +1,42 @@
+[project]
+name = "verifier"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Dmytro Vorobiov", email = "127997735+DmytrV@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.29.0",
+    "openpyxl>=3.1.5",
+    "pandas>=3.1.1",
+    "pillow>=13.0.0",
+    "plotly>=7.2.0",
+    "pydantic>=2.14.4",
+    "pypdf>=7.2.0",
+    "pypdfium2>=5.15.2",
+    "python-dotenv>=1.2.4",
+    "reportlab>=5.1.2",
+    "rich>=15.0.0",
+    "streamlit>=1.67.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pandas-stubs>=3.1.0.261029",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["tests"]
+testpaths = ["tests"]
+
+[tool.mypy]
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true

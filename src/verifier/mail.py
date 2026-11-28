@@ -80,6 +80,8 @@ class MailWatcher:
         self.labels = labels
         self.out_root = Path(out_root)
         self.inbox_dir = Path(inbox_dir)
+        # результати вкладень листів, які ще не завершено (повтор після збою моделі): (лист, SHA-256 файлу)
+        self._done: dict[tuple[str, str], Checked] = {}
 
     def _say(self, msg: str) -> None:
         self.cascade.report("mail", msg, {})
@@ -116,16 +118,18 @@ class MailWatcher:
         return results
 
     def _check(self, msg: MailMessage, name: str, data: bytes) -> Checked:
-        prior = self.cascade.sources.checked_document(hashlib.sha256(data).hexdigest())
-        if prior:  # той самий файл уже перевірено (напр. повтор після збою мережі) — беремо готовий результат
-            self._say(f"«{name}» уже перевірено раніше — використовую готовий протокол")
-            return ReportEntity.model_validate_json(prior["entity_json"]), self.out_root / prior["doc_id"]
+        key = (msg.message_id or msg.uid, hashlib.sha256(data).hexdigest())
+        if key in self._done:  # повтор листа після збою: це вкладення вже перевірено в попередньому циклі
+            self._say(f"«{name}» уже перевірено в попередній спробі — використовую готовий протокол")
+            return self._done[key]
         folder = self.inbox_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-{msg.uid}"
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / Path(name).name
         path.write_bytes(data)
         self._say(f"Вкладення «{path.name}» вилучено → перевірка")
-        return process_file(self.cascade, path, self.out_root, source_email=msg.sender, source_subject=msg.subject)
+        self._done[key] = process_file(self.cascade, path, self.out_root, source_email=msg.sender,
+                                       source_subject=msg.subject)
+        return self._done[key]
 
     def watch(self, every: float = 15.0) -> None:
         self._say(f"Стежу за міткою «{self.labels.inbox}» кожні {every:.0f} с. Зупинити: Ctrl+C")

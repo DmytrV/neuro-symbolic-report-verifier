@@ -162,3 +162,17 @@ def test_images_in_signature_are_not_checked_as_documents(env):
     results = watcher(src, tmp, box, FakeLLM({0: [act_fields(d.ACTS["google"])]})).poll_once()
     assert len(results[0].documents) == 1
     assert box.replies[0]["subject"] == "Re: Акт Google"
+
+
+def test_same_file_in_a_new_letter_is_checked_again(env):
+    src, tmp, docs = env
+    spec = d.ACTS["google"]
+    box = FakeMailbox([letter("1", "Акт Google", docs["act_google"])], {"1": {LABELS.inbox}})
+    llm = FakeLLM({0: [act_fields(spec), act_fields(spec)], 2: [{"fields": {"act_number": spec.number}}]})
+    w = watcher(src, tmp, box, llm)
+    w.poll_once()
+    box.messages.append(letter("9", "Акт Google (повторно)", docs["act_google"]))
+    box.labels["9"] = {LABELS.inbox}
+    results = w.poll_once()
+    assert len(llm.calls) >= 2                                  # конвеєр пройдено заново
+    assert results[0].documents[0][0].decision.value == "REJECTED"   # a12: акт уже є в реєстрі

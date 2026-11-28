@@ -106,11 +106,6 @@ class Sources:
     def log_event(self, ts: str, doc_id: str, stage: str, message: str) -> None:
         self.exec("INSERT INTO events (ts, doc_id, stage, message) VALUES (?,?,?,?)", ts, doc_id, stage, message)
 
-    def checked_document(self, file_sha256: str) -> dict[str, Any] | None:
-        """Уже перевірений (з рішенням) документ із тим самим вмістом файлу."""
-        return self.one("SELECT * FROM documents WHERE file_sha256=? AND decision IS NOT NULL "
-                        "ORDER BY received_at DESC LIMIT 1", file_sha256)
-
     def save_document(self, row: dict[str, Any]) -> None:
         cols = ",".join(row)
         qs = ",".join("?" for _ in row)

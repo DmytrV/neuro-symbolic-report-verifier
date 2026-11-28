@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .models import DocType
@@ -189,7 +190,8 @@ DOC_NUMBERS = {"act_number", "invoice_number", "contract_number"}
 
 def canon_doc_number(v: str) -> str:
     """Номер документа в канонічному вигляді: кирилиця замість латинських двійників, без пробілів."""
-    return v.strip().replace(" ", "").translate(LOOKALIKE)
+    v = re.split(r"\s+(?:від|from|dated)\s+", v.strip(), maxsplit=1, flags=re.IGNORECASE)[0]  # «№ … від 15.01.2026»
+    return v.lstrip("№").strip().replace(" ", "").translate(LOOKALIKE)
 
 
 def coerce(doc_type: DocType, fields: dict[str, Any]) -> dict[str, Any]:

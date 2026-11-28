@@ -331,3 +331,13 @@ def test_reread_that_does_not_change_the_violation_stops_after_one_iteration(env
     act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_meta_scan"], tmp / "out", doc_type=DocType.ACT)
     assert act.decision == Decision.REJECTED and act.error_origin == "document"
     assert [c[0] for c in llm.calls] == [0, 2]
+
+
+def test_contract_number_read_together_with_its_date_is_understood(env):
+    src, tmp, reports, docs = env
+    ingest_reports(src, tmp, reports)
+    spec = d.ACTS["google"]
+    llm = FakeLLM({0: [act_fields(spec, contract_number="ДОГ-2026/017-МК від 15.01.2026")]})
+    act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
+    assert act.value("contract_number") == d.CONTRACT["number"]
+    assert act.decision == Decision.APPROVED and [c[0] for c in llm.calls] == [0]

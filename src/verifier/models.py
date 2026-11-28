@@ -168,6 +168,8 @@ class ReportEntity(BaseModel):
     doc_type: DocType
     source_file: str
     source_email: str | None = None
+    source_subject: str | None = None
+    file_sha256: str = Field("", description="SHA-256 вмісту файлу: той самий файл не перевіряється двічі")
     received_at: str = Field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
     blocks: list[LayoutBlockComponent] = Field(default_factory=list)
     fields: dict[str, ExtractedField] = Field(default_factory=dict)

@@ -118,3 +118,47 @@ def test_processed_letter_is_not_processed_again(env):
 def test_label_names_are_encoded_for_gmail_imap():
     assert imap_utf7("На") == "&BB0EMA-"
     assert imap_utf7("Inbox") == "Inbox"
+
+
+def test_retry_after_model_failure_does_not_reject_already_checked_document(env):
+    import httpx
+    src, tmp, docs = env
+    spec = d.ACTS["google"]
+
+    class FailsOnSecond(FakeLLM):
+        def complete(self, tier, *a, **k):
+            if len(self.calls) == 1:
+                self.calls.append((tier.tier, "fail"))
+                raise httpx.ReadTimeout("timeout")
+            return super().complete(tier, *a, **k)
+
+    box = FakeMailbox([letter("5", "Акт і рахунок Google", docs["act_google"], docs["invoice_google"])],
+                      {"5": {LABELS.inbox}})
+    w = watcher(src, tmp, box, FailsOnSecond({0: [act_fields(spec)]}))
+    assert w.poll_once() == []
+    assert box.labels["5"] == {LABELS.inbox} and box.replies == []      # мітку не змінено — буде повтор
+    w.cascade.llm = FakeLLM({0: [invoice_fields(spec, "РАХ-1124-G")]})  # мережа відновилась
+    results = w.poll_once()
+    assert box.labels["5"] == {LABELS.ok}, box.replies
+    assert [e.decision.value for e, _ in results[0].documents] == ["APPROVED", "READY_TO_PAY"]
+
+
+def test_broken_attachment_does_not_stop_the_watcher(env):
+    src, tmp, docs = env
+    broken = MailMessage(uid="6", message_id="<6@agency>", sender="agency@example.com", subject="Акт",
+                         attachments=[("акт.pdf", b"not a pdf")])
+    box = FakeMailbox([broken, letter("7", "Акт Google", docs["act_google"])], {"6": {LABELS.inbox},
+                                                                               "7": {LABELS.inbox}})
+    results = watcher(src, tmp, box, FakeLLM({0: [act_fields(d.ACTS["google"])]})).poll_once()
+    assert box.labels["6"] == {LABELS.bad} and "не вдалося прочитати" in box.replies[0]["html"]
+    assert box.labels["7"] == {LABELS.ok} and len(results) == 2
+
+
+def test_images_in_signature_are_not_checked_as_documents(env):
+    src, tmp, docs = env
+    msg = letter("8", "Re: Акт Google", docs["act_google"])
+    msg.attachments.append(("logo.png", b"\x89PNG..."))
+    box = FakeMailbox([msg], {"8": {LABELS.inbox}})
+    results = watcher(src, tmp, box, FakeLLM({0: [act_fields(d.ACTS["google"])]})).poll_once()
+    assert len(results[0].documents) == 1
+    assert box.replies[0]["subject"] == "Re: Акт Google"

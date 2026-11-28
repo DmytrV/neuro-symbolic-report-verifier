@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import time
 import uuid
 from dataclasses import dataclass
@@ -108,9 +109,11 @@ class CascadeRoutingSystem:
         return DocType(resp.data["doc_type"])
 
     # ------------------------------------------------------------------ main
-    def process(self, path: Path, source_email: str | None = None, doc_type: DocType | None = None) -> ReportEntity:
+    def process(self, path: Path, source_email: str | None = None, doc_type: DocType | None = None,
+                source_subject: str | None = None) -> ReportEntity:
         e = ReportEntity(doc_id=f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}",
-                         doc_type=doc_type or DocType.ACT, source_file=Path(path).name, source_email=source_email)
+                         doc_type=doc_type or DocType.ACT, source_file=Path(path).name, source_email=source_email,
+                         source_subject=source_subject, file_sha256=file_sha256(Path(path)))
         try:
             return self._process(e, Path(path), doc_type)
         except ModelCallError as exc:
@@ -121,7 +124,8 @@ class CascadeRoutingSystem:
 
     def _process(self, e: ReportEntity, path: Path, doc_type: DocType | None) -> ReportEntity:
         t_start = time.perf_counter()
-        audit.append(e, "received", "system", file=path.name, email=e.source_email)
+        audit.append(e, "received", "system", file=path.name, sha256=e.file_sha256, email=e.source_email,
+                     subject=e.source_subject)
 
         # 1. структурний розбір
         e.blocks = self.parser.parse(path)
@@ -299,6 +303,10 @@ class CascadeRoutingSystem:
         else:
             e.decision = Decision.APPROVED
         return e.decision
+
+
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _same(a: Any, b: Any) -> bool:

@@ -54,9 +54,9 @@ def record(e: ReportEntity, cascade: CascadeRoutingSystem, out_root: Path) -> Pa
 
 
 def process_file(cascade: CascadeRoutingSystem, path: Path, out_root: Path, source_email: str | None = None,
-                 doc_type: DocType | None = None) -> tuple[ReportEntity, Path]:
+                 doc_type: DocType | None = None, source_subject: str | None = None) -> tuple[ReportEntity, Path]:
     try:
-        e = cascade.process(path, source_email=source_email, doc_type=doc_type)
+        e = cascade.process(path, source_email=source_email, doc_type=doc_type, source_subject=source_subject)
     except ModelCallError as exc:
         if exc.entity is not None:
             record_failure(exc.entity, cascade, out_root, str(exc))
@@ -79,7 +79,7 @@ def _save(e: ReportEntity, src: Sources, summary: str) -> None:
     """Рядок у таблиці документів (його читає дашборд). Без рішення — означає збій перевірки."""
     src.save_document({
         "doc_id": e.doc_id, "doc_type": e.doc_type.value, "source_file": e.source_file,
-        "source_email": e.source_email, "received_at": e.received_at,
+        "source_email": e.source_email, "file_sha256": e.file_sha256, "received_at": e.received_at,
         "decision": e.decision.value if e.decision else None, "trust_score": e.trust_score if e.decision else None,
         "max_tier": e.confidence.max_tier, "cost_usd": e.confidence.cost_usd,
         "seconds": e.total_seconds if e.decision else None, "summary": summary,

@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS platform_reports (
     platform TEXT, period TEXT, currency TEXT, impressions INTEGER, clicks INTEGER,
     conversions INTEGER, spend REAL, doc_id TEXT, PRIMARY KEY (platform, period));
 CREATE TABLE IF NOT EXISTS documents (
-    doc_id TEXT PRIMARY KEY, doc_type TEXT, source_file TEXT, source_email TEXT,
+    doc_id TEXT PRIMARY KEY, doc_type TEXT, source_file TEXT, source_email TEXT, file_sha256 TEXT,
     received_at TEXT, decision TEXT, trust_score REAL, max_tier INTEGER, cost_usd REAL,
     seconds REAL, summary TEXT, entity_json TEXT);
 CREATE TABLE IF NOT EXISTS events (
@@ -105,6 +105,11 @@ class Sources:
     # --- запис результатів ---
     def log_event(self, ts: str, doc_id: str, stage: str, message: str) -> None:
         self.exec("INSERT INTO events (ts, doc_id, stage, message) VALUES (?,?,?,?)", ts, doc_id, stage, message)
+
+    def checked_document(self, file_sha256: str) -> dict[str, Any] | None:
+        """Уже перевірений (з рішенням) документ із тим самим вмістом файлу."""
+        return self.one("SELECT * FROM documents WHERE file_sha256=? AND decision IS NOT NULL "
+                        "ORDER BY received_at DESC LIMIT 1", file_sha256)
 
     def save_document(self, row: dict[str, Any]) -> None:
         cols = ",".join(row)

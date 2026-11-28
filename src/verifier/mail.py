@@ -9,8 +9,10 @@ from __future__ import annotations
 import base64
 import email
 import email.utils
+import hashlib
 import html as htmllib
 import imaplib
+import os
 import re
 import smtplib
 import time
@@ -32,6 +34,16 @@ class Labels:
     ok: str = "Перевірено"
     bad: str = "Відхилено"
 
+    @classmethod
+    def from_env(cls) -> "Labels":
+        d = cls()
+        return cls(inbox=os.getenv("GMAIL_LABEL_IN", d.inbox), ok=os.getenv("GMAIL_LABEL_OK", d.ok),
+                   bad=os.getenv("GMAIL_LABEL_BAD", d.bad))
+
+
+Attachment = tuple[str, bytes]
+Checked = tuple[ReportEntity, Path]
+
 
 @dataclass
 class MailMessage:
@@ -39,23 +51,25 @@ class MailMessage:
     message_id: str
     sender: str
     subject: str
-    attachments: list[tuple[str, bytes]] = field(default_factory=list)
+    attachments: list[Attachment] = field(default_factory=list)
 
 
 class Mailbox(Protocol):
     def fetch_labeled(self, label: str) -> list[MailMessage]: ...
-    def reply(self, msg: MailMessage, subject: str, html: str, attachments: list[tuple[str, bytes]]) -> None: ...
+    def reply(self, msg: MailMessage, subject: str, html: str, attachments: list[Attachment]) -> None: ...
     def relabel(self, msg: MailMessage, remove: str, add: str) -> None: ...
 
 
 @dataclass
 class LetterResult:
     message: MailMessage
-    documents: list[tuple[ReportEntity, Path]]
+    documents: list[Checked]
+    unreadable: list[tuple[str, str]]   # (вкладення, причина)
     rejected: bool
 
 
-SUPPORTED = (".pdf", ".csv", ".xlsx", ".xlsm", ".png", ".jpg", ".jpeg")
+# Документи, які надсилає агенція. Картинки (логотип у підписі) свідомо не перевіряються.
+MAIL_FORMATS = (".pdf", ".csv", ".xlsx", ".xlsm")
 
 
 class MailWatcher:
@@ -73,39 +87,57 @@ class MailWatcher:
     def poll_once(self) -> list[LetterResult]:
         results = []
         for msg in self.mailbox.fetch_labeled(self.labels.inbox):
-            files = [(n, b) for n, b in msg.attachments if n.lower().endswith(SUPPORTED)]
-            self._say(f"Новий лист від {msg.sender}: «{msg.subject}» · вкладень: {len(files)}")
+            files = [(n, b) for n, b in msg.attachments if n.lower().endswith(MAIL_FORMATS)]
+            self._say(f"Новий лист від {msg.sender}: «{msg.subject}» · документів: {len(files)}")
+            docs: list[Checked] = []
+            unreadable: list[tuple[str, str]] = []
             try:
-                docs = [self._check(msg, name, data) for name, data in files]
+                for name, data in files:
+                    try:
+                        docs.append(self._check(msg, name, data))
+                    except ModelCallError:
+                        raise
+                    except Exception as exc:  # бите або нечитабельне вкладення — лист відхиляємо з поясненням
+                        unreadable.append((name, str(exc)))
+                        self._say(f"Вкладення «{name}» не вдалося прочитати: {exc}")
             except ModelCallError as exc:  # мітку не змінюємо: лист буде перевірено в наступному циклі
                 self._say(f"Лист «{msg.subject}» не перевірено через збій моделі: {exc}. Повтор у наступному циклі")
                 continue
-            rejected = not docs or any(e.decision == Decision.REJECTED for e, _ in docs)
-            self.mailbox.reply(msg, f"Re: {msg.subject}", reply_html(msg, docs),
+            rejected = bool(unreadable) or not docs or any(e.decision == Decision.REJECTED for e, _ in docs)
+            target = self.labels.bad if rejected else self.labels.ok
+            # спершу мітка, потім відповідь: збій відповіді не призведе до повторної перевірки і дубля відповіді
+            self.mailbox.relabel(msg, self.labels.inbox, target)
+            subject = msg.subject if msg.subject.lower().startswith("re:") else f"Re: {msg.subject}"
+            self.mailbox.reply(msg, subject, reply_html(msg, docs, unreadable),
                                [(f"Протокол_{Path(e.source_file).stem}.html", (out / "protocol.html").read_bytes())
                                 for e, out in docs])
-            target = self.labels.bad if rejected else self.labels.ok
-            self.mailbox.relabel(msg, self.labels.inbox, target)
-            self._say(f"Відповідь із протоколом надіслано · мітка «{target}»")
-            results.append(LetterResult(msg, docs, rejected))
+            self._say(f"Мітка «{target}» · відповідь із протоколом надіслано")
+            results.append(LetterResult(msg, docs, unreadable, rejected))
         return results
 
-    def _check(self, msg: MailMessage, name: str, data: bytes) -> tuple[ReportEntity, Path]:
+    def _check(self, msg: MailMessage, name: str, data: bytes) -> Checked:
+        prior = self.cascade.sources.checked_document(hashlib.sha256(data).hexdigest())
+        if prior:  # той самий файл уже перевірено (напр. повтор після збою мережі) — беремо готовий результат
+            self._say(f"«{name}» уже перевірено раніше — використовую готовий протокол")
+            return ReportEntity.model_validate_json(prior["entity_json"]), self.out_root / prior["doc_id"]
         folder = self.inbox_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-{msg.uid}"
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / Path(name).name
         path.write_bytes(data)
         self._say(f"Вкладення «{path.name}» вилучено → перевірка")
-        return process_file(self.cascade, path, self.out_root, source_email=f"{msg.sender} · {msg.subject}")
+        return process_file(self.cascade, path, self.out_root, source_email=msg.sender, source_subject=msg.subject)
 
     def watch(self, every: float = 15.0) -> None:
         self._say(f"Стежу за міткою «{self.labels.inbox}» кожні {every:.0f} с. Зупинити: Ctrl+C")
         while True:
-            self.poll_once()
+            try:
+                self.poll_once()
+            except Exception as exc:  # мережа, IMAP — пробуємо знову в наступному циклі
+                self._say(f"Пошта тимчасово недоступна: {exc}. Повтор через {every:.0f} с")
             time.sleep(every)
 
 
-def reply_html(msg: MailMessage, docs: list[tuple[ReportEntity, Path]]) -> str:
+def reply_html(msg: MailMessage, docs: list[Checked], unreadable: list[tuple[str, str]]) -> str:
     rows = []
     for e, _ in docs:
         problems = e.dag.critical_failures + e.dag.warnings
@@ -114,7 +146,11 @@ def reply_html(msg: MailMessage, docs: list[tuple[ReportEntity, Path]]) -> str:
             details += f"<li>{htmllib.escape(ERROR_ORIGIN_UA[e.error_origin])}</li>"
         rows.append(f"<h3>{htmllib.escape(e.source_file)} — {DOC_TYPE_UA[e.doc_type]}: "
                     f"<b>{decision_label(e.decision, e.doc_type)}</b></h3><ul>{details}</ul>")
-    body = "".join(rows) or "<p>У листі немає документів підтримуваного формату (PDF, CSV, XLSX).</p>"
+    for name, why in unreadable:
+        rows.append(f"<h3>{htmllib.escape(name)}: <b>ВІДХИЛЕНО</b></h3>"
+                    f"<ul><li>Вкладення не вдалося прочитати: {htmllib.escape(why)}</li></ul>")
+    formats = ", ".join(f.lstrip(".").upper() for f in MAIL_FORMATS)
+    body = "".join(rows) or f"<p>У листі немає документів підтримуваного формату ({formats}).</p>"
     return (f"<div style='font-family:Arial,sans-serif'><p>Добрий день!</p>"
             f"<p>Документи з листа «{htmllib.escape(msg.subject)}» перевірено автоматично.</p>{body}"
             f"<p>Повні протоколи перевірки — у вкладеннях.</p>"
@@ -166,7 +202,7 @@ class GmailMailbox:
             _, data = m.uid("SEARCH", "ALL")
             out = []
             for uid in data[0].split():
-                _, parts = m.uid("FETCH", uid, "(RFC822)")
+                _, parts = m.uid("FETCH", uid, "(BODY.PEEK[])")  # PEEK: не позначати прочитаним
                 raw = next(p[1] for p in parts if isinstance(p, tuple))
                 msg = email.message_from_bytes(raw)
                 files: list[tuple[str, bytes]] = []
@@ -190,7 +226,7 @@ class GmailMailbox:
         finally:
             m.logout()
 
-    def reply(self, msg: MailMessage, subject: str, html: str, attachments: list[tuple[str, bytes]]) -> None:
+    def reply(self, msg: MailMessage, subject: str, html: str, attachments: list[Attachment]) -> None:
         em = EmailMessage()
         em["From"], em["To"], em["Subject"] = self.address, msg.sender, subject
         if msg.message_id:

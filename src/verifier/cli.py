@@ -4,11 +4,15 @@
   gen                     — згенерувати звіти-заглушки, акти виконаних робіт і рахунки агенції
   verify ФАЙЛ [--type T]  — перевірити один документ і записати протокол
   watch [--once]          — стежити за міткою «На перевірку» в Gmail
+  dashboard               — живий дашборд у браузері
 """
 from __future__ import annotations
 
 import argparse
+import imaplib
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -43,18 +47,25 @@ def cmd_gen(_: argparse.Namespace) -> int:
     return 0
 
 
+def _cascade(llm: LLMClient | None) -> CascadeRoutingSystem | None:
+    """Каскад зі справжніми моделями (або підставленою моделлю в тестах); None — якщо немає ключа."""
+    try:
+        client = llm or OpenRouterClient()
+    except ModelCallError as exc:
+        console.print(f"[red]{exc}[/]")
+        return None
+    return CascadeRoutingSystem(client, Sources(DB), report=reporter,
+                                crm_threshold=float(os.getenv("CRM_THRESHOLD", "0.25")))
+
+
 def cmd_verify(args: argparse.Namespace, llm: LLMClient | None) -> int:
     path = Path(args.file)
     if not path.exists():
         console.print(f"[red]Файл не знайдено:[/] {path}")
         return 2
-    try:
-        client = llm or OpenRouterClient()
-    except ModelCallError as exc:
-        console.print(f"[red]{exc}[/]")
+    cascade = _cascade(llm)
+    if cascade is None:
         return 2
-    cascade = CascadeRoutingSystem(client, Sources(DB), report=reporter,
-                                   crm_threshold=float(os.getenv("CRM_THRESHOLD", "0.25")))
     console.rule(f"[bold]{path.name}")
     console.print("[dim]Каскад: " + " → ".join(f"Tier {t.tier} {t.title}" for t in TIERS.values()) + "[/]")
     try:
@@ -76,16 +87,11 @@ def cmd_watch(args: argparse.Namespace, llm: LLMClient | None) -> int:
     if not address or not password:
         console.print("[red]GMAIL_ADDRESS і GMAIL_APP_PASSWORD не задано (див. .env.example)[/]")
         return 2
-    try:
-        client = llm or OpenRouterClient()
-    except ModelCallError as exc:
-        console.print(f"[red]{exc}[/]")
+    cascade = _cascade(llm)
+    if cascade is None:
         return 2
-    labels = Labels(inbox=os.getenv("GMAIL_LABEL_IN", "На перевірку"), ok=os.getenv("GMAIL_LABEL_OK", "Перевірено"),
-                    bad=os.getenv("GMAIL_LABEL_BAD", "Відхилено"))
-    cascade = CascadeRoutingSystem(client, Sources(DB), report=reporter,
-                                   crm_threshold=float(os.getenv("CRM_THRESHOLD", "0.25")))
-    watcher = MailWatcher(GmailMailbox(address, password), cascade, labels, out_root=OUT, inbox_dir=DATA / "inbox")
+    watcher = MailWatcher(GmailMailbox(address, password), cascade, Labels.from_env(), out_root=OUT,
+                          inbox_dir=DATA / "inbox")
     try:
         if args.once:
             watcher.poll_once()
@@ -93,37 +99,42 @@ def cmd_watch(args: argparse.Namespace, llm: LLMClient | None) -> int:
             watcher.watch(float(args.every or os.getenv("GMAIL_POLL_SECONDS", "15")))
     except KeyboardInterrupt:
         console.print("[dim]Стеження зупинено.[/]")
-    except (OSError, RuntimeError) as exc:  # мережа, IMAP-логін, мітку не знайдено
+    except (OSError, RuntimeError, imaplib.IMAP4.error) as exc:  # мережа, логін IMAP, мітку не знайдено
         console.print(f"[bold red]Пошта недоступна:[/] {exc}")
         return 1
     return 0
 
 
+def cmd_dashboard(_: argparse.Namespace, __: LLMClient | None) -> int:
+    app = Path(__file__).with_name("dashboard.py")
+    env = {**os.environ, "VERIFIER_DB": str(DB.resolve())}
+    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), "--server.headless", "true",
+                            "--browser.gatherUsageStats", "false"], env=env)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="verifier", description="Нейро-символьна верифікація звітності")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("seed", help="наповнити зовнішні джерела (ERP-система, CRM-система) демо-даними")
-    sub.add_parser("gen", help="згенерувати демо-документи")
+    sub.add_parser("seed", help="наповнити зовнішні джерела (ERP-система, CRM-система) демо-даними"
+                   ).set_defaults(func=lambda a, _: cmd_seed(a))
+    sub.add_parser("gen", help="згенерувати демо-документи").set_defaults(func=lambda a, _: cmd_gen(a))
     v = sub.add_parser("verify", help="перевірити один документ")
     v.add_argument("file")
     v.add_argument("--type", choices=[t.value for t in DocType],
                    help="примусовий тип: " + "; ".join(f"{t.value} — {DOC_TYPE_UA[t].lower()}" for t in DocType))
+    v.set_defaults(func=cmd_verify)
     w = sub.add_parser("watch", help="стежити за міткою в Gmail і перевіряти вкладення")
     w.add_argument("--every", type=float, help="інтервал опитування, с (за замовчуванням 15)")
     w.add_argument("--once", action="store_true", help="один цикл перевірки і вихід")
+    w.set_defaults(func=cmd_watch)
+    sub.add_parser("dashboard", help="відкрити живий дашборд у браузері").set_defaults(func=cmd_dashboard)
     return p
 
 
 def main(argv: list[str] | None = None, llm: LLMClient | None = None) -> int:
     load_dotenv(Path.cwd() / ".env")
     args = build_parser().parse_args(argv)
-    if args.cmd == "seed":
-        return cmd_seed(args)
-    if args.cmd == "gen":
-        return cmd_gen(args)
-    if args.cmd == "watch":
-        return cmd_watch(args, llm)
-    return cmd_verify(args, llm)
+    return int(args.func(args, llm))
 
 
 def entrypoint() -> None:

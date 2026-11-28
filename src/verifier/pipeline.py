@@ -8,6 +8,7 @@ from .cascade import CascadeRoutingSystem
 from .llm import ModelCallError
 from .models import Decision, DocType, ReportEntity
 from .protocol import render_protocol, summary_line
+from .sources import Sources
 
 
 def record(e: ReportEntity, cascade: CascadeRoutingSystem, out_root: Path) -> Path:
@@ -48,12 +49,7 @@ def record(e: ReportEntity, cascade: CascadeRoutingSystem, out_root: Path) -> Pa
     out_dir.mkdir(parents=True, exist_ok=True)
     _write_files(e, out_dir)
 
-    src.save_document({
-        "doc_id": e.doc_id, "doc_type": e.doc_type.value, "source_file": e.source_file,
-        "source_email": e.source_email, "received_at": e.received_at,
-        "decision": e.decision.value if e.decision else None, "trust_score": e.trust_score,
-        "max_tier": e.confidence.max_tier, "cost_usd": e.confidence.cost_usd, "seconds": e.total_seconds,
-        "summary": summary_line(e), "entity_json": _slim(e).model_dump_json()})
+    _save(e, src, summary_line(e))
     return out_dir
 
 
@@ -75,12 +71,19 @@ def record_failure(e: ReportEntity, cascade: CascadeRoutingSystem, out_root: Pat
     out_dir.mkdir(parents=True, exist_ok=True)
     _write_files(e, out_dir, protocol=False)
     (out_dir / "error.txt").write_text(error + "\n", encoding="utf-8")
-    cascade.sources.save_document({
-        "doc_id": e.doc_id, "doc_type": e.doc_type.value, "source_file": e.source_file,
-        "source_email": e.source_email, "received_at": e.received_at, "decision": None, "trust_score": None,
-        "max_tier": e.confidence.max_tier, "cost_usd": e.confidence.cost_usd, "seconds": None,
-        "summary": f"Збій: {error}", "entity_json": _slim(e).model_dump_json()})
+    _save(e, cascade.sources, f"Збій: {error}")
     return out_dir
+
+
+def _save(e: ReportEntity, src: Sources, summary: str) -> None:
+    """Рядок у таблиці документів (його читає дашборд). Без рішення — означає збій перевірки."""
+    src.save_document({
+        "doc_id": e.doc_id, "doc_type": e.doc_type.value, "source_file": e.source_file,
+        "source_email": e.source_email, "received_at": e.received_at,
+        "decision": e.decision.value if e.decision else None, "trust_score": e.trust_score if e.decision else None,
+        "max_tier": e.confidence.max_tier, "cost_usd": e.confidence.cost_usd,
+        "seconds": e.total_seconds if e.decision else None, "summary": summary,
+        "entity_json": _slim(e).model_dump_json()})
 
 
 def _slim(e: ReportEntity) -> ReportEntity:

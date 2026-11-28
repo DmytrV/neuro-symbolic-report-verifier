@@ -1,8 +1,9 @@
 """Команди терміналу: `uv run verifier <команда>`.
 
-  seed                    — наповнити базу ERP/CRM демо-даними (обнуляє її)
-  gen                     — згенерувати звіти-заглушки, акти й рахунки агенції
+  seed                    — наповнити зовнішні джерела ERP/CRM демо-даними (обнуляє їх)
+  gen                     — згенерувати звіти-заглушки, акти виконаних робіт і рахунки агенції
   verify ФАЙЛ [--type T]  — перевірити один документ і записати протокол
+  watch [--once]          — стежити за міткою «На перевірку» в Gmail
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from . import demo_data
 from .cascade import CascadeRoutingSystem
 from .console import console, reporter, show_result
 from .llm import TIERS, LLMClient, ModelCallError, OpenRouterClient
-from .models import DocType
+from .models import DOC_TYPE_UA, DocType
 from .pipeline import process_file
 from .sources import Sources
 
@@ -25,14 +26,10 @@ DB = DATA / "db" / "verifier.sqlite"
 OUT = Path("output")
 
 
-def _sources() -> Sources:
-    return Sources(DB)
-
-
 def cmd_seed(_: argparse.Namespace) -> int:
-    src = _sources()
+    src = Sources(DB)
     demo_data.seed_sources(src)
-    console.print(f"[green]База ERP/CRM наповнена:[/] {demo_data.COMPANY['name']} · агенція {demo_data.AGENCY['name']} · "
+    console.print(f"[green]Зовнішні джерела (ERP-система, CRM-система) наповнено:[/] {demo_data.COMPANY['name']} · агенція {demo_data.AGENCY['name']} · "
                   f"договір {demo_data.CONTRACT['number']} · медіаплан {len(demo_data.MEDIAPLAN)} майданчики · "
                   f"CRM {sum(demo_data.CRM_COUNTS.values())} реєстрацій → {DB}")
     return 0
@@ -56,7 +53,7 @@ def cmd_verify(args: argparse.Namespace, llm: LLMClient | None) -> int:
     except ModelCallError as exc:
         console.print(f"[red]{exc}[/]")
         return 2
-    cascade = CascadeRoutingSystem(client, _sources(), report=reporter,
+    cascade = CascadeRoutingSystem(client, Sources(DB), report=reporter,
                                    crm_threshold=float(os.getenv("CRM_THRESHOLD", "0.25")))
     console.rule(f"[bold]{path.name}")
     console.print("[dim]Каскад: " + " → ".join(f"Tier {t.tier} {t.title}" for t in TIERS.values()) + "[/]")
@@ -64,20 +61,56 @@ def cmd_verify(args: argparse.Namespace, llm: LLMClient | None) -> int:
         entity, out = process_file(cascade, path, OUT, doc_type=DocType(args.type) if args.type else None)
     except ModelCallError as exc:
         console.print(f"[bold red]Збій моделі або мережі:[/] {exc}")
-        console.print("[dim]Документ не перевірено; подію записано в журнал аудиту в папці output/.[/]")
+        console.print(f"[dim]Документ не перевірено; подію записано в журнал аудиту в папці {OUT}/.[/]")
         return 1
+    except ValueError as exc:
+        console.print(f"[bold red]Документ не вдалося перевірити:[/] {exc}")
+        return 2
     show_result(entity, str(out))
+    return 0
+
+
+def cmd_watch(args: argparse.Namespace, llm: LLMClient | None) -> int:
+    from .mail import GmailMailbox, Labels, MailWatcher
+    address, password = os.getenv("GMAIL_ADDRESS", ""), os.getenv("GMAIL_APP_PASSWORD", "")
+    if not address or not password:
+        console.print("[red]GMAIL_ADDRESS і GMAIL_APP_PASSWORD не задано (див. .env.example)[/]")
+        return 2
+    try:
+        client = llm or OpenRouterClient()
+    except ModelCallError as exc:
+        console.print(f"[red]{exc}[/]")
+        return 2
+    labels = Labels(inbox=os.getenv("GMAIL_LABEL_IN", "На перевірку"), ok=os.getenv("GMAIL_LABEL_OK", "Перевірено"),
+                    bad=os.getenv("GMAIL_LABEL_BAD", "Відхилено"))
+    cascade = CascadeRoutingSystem(client, Sources(DB), report=reporter,
+                                   crm_threshold=float(os.getenv("CRM_THRESHOLD", "0.25")))
+    watcher = MailWatcher(GmailMailbox(address, password), cascade, labels, out_root=OUT, inbox_dir=DATA / "inbox")
+    try:
+        if args.once:
+            watcher.poll_once()
+        else:
+            watcher.watch(float(args.every or os.getenv("GMAIL_POLL_SECONDS", "15")))
+    except KeyboardInterrupt:
+        console.print("[dim]Стеження зупинено.[/]")
+    except (OSError, RuntimeError) as exc:  # мережа, IMAP-логін, мітку не знайдено
+        console.print(f"[bold red]Пошта недоступна:[/] {exc}")
+        return 1
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="verifier", description="Нейро-символьна верифікація звітності")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("seed", help="наповнити базу ERP/CRM демо-даними")
+    sub.add_parser("seed", help="наповнити зовнішні джерела (ERP-система, CRM-система) демо-даними")
     sub.add_parser("gen", help="згенерувати демо-документи")
     v = sub.add_parser("verify", help="перевірити один документ")
     v.add_argument("file")
-    v.add_argument("--type", choices=[t.value for t in DocType], help="примусовий тип документа")
+    v.add_argument("--type", choices=[t.value for t in DocType],
+                   help="примусовий тип: " + "; ".join(f"{t.value} — {DOC_TYPE_UA[t].lower()}" for t in DocType))
+    w = sub.add_parser("watch", help="стежити за міткою в Gmail і перевіряти вкладення")
+    w.add_argument("--every", type=float, help="інтервал опитування, с (за замовчуванням 15)")
+    w.add_argument("--once", action="store_true", help="один цикл перевірки і вихід")
     return p
 
 
@@ -88,6 +121,8 @@ def main(argv: list[str] | None = None, llm: LLMClient | None = None) -> int:
         return cmd_seed(args)
     if args.cmd == "gen":
         return cmd_gen(args)
+    if args.cmd == "watch":
+        return cmd_watch(args, llm)
     return cmd_verify(args, llm)
 
 

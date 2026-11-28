@@ -3,8 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from factories import act_fields, report_fields
 from fake_llm import FakeLLM
-from test_pipeline import act_fields, report_fields
 
 from verifier import cli
 from verifier import demo_data as d
@@ -69,3 +69,17 @@ def test_network_failure_is_readable_and_logged_to_audit(workdir, capsys):
     folder = next((workdir / "output").iterdir())
     audit = (folder / "audit.jsonl").read_text()
     assert '"event":"model_error"' in audit.replace(" ", "") and "Name or service not known" in audit
+
+
+def test_unsupported_file_gives_readable_message(workdir, capsys):
+    bad = workdir / "звіт.docx"
+    bad.write_bytes(b"x")
+    assert run(["verify", str(bad)], FakeLLM({})) == 2
+    out = capsys.readouterr().out
+    assert "непідтримуваний формат" in out and "Traceback" not in out
+
+
+def test_watch_without_mail_settings_explains(workdir, capsys, monkeypatch):
+    monkeypatch.delenv("GMAIL_ADDRESS", raising=False)
+    assert run(["watch", "--once"], FakeLLM({})) == 2
+    assert "GMAIL_ADDRESS" in capsys.readouterr().out

@@ -3,6 +3,7 @@
   seed                    — наповнити зовнішні джерела ERP/CRM демо-даними (обнуляє їх)
   gen                     — згенерувати звіти-заглушки, акти виконаних робіт і рахунки агенції
   verify ФАЙЛ [--type T]  — перевірити один документ і записати протокол
+  stage-mail              — покласти 3 демо-листи у «Вхідні» (без надсилання)
   watch [--once]          — стежити за міткою «На перевірку» в Gmail
   prepare-demo            — обнулити базу й підготувати стартовий стан демо
   dashboard               — живий дашборд у браузері
@@ -104,6 +105,24 @@ def cmd_watch(args: argparse.Namespace, llm: LLMClient | None) -> int:
     except (OSError, RuntimeError, imaplib.IMAP4.error) as exc:  # мережа, логін IMAP, мітку не знайдено
         console.print(f"[bold red]Пошта недоступна:[/] {exc}")
         return 1
+    return 0
+
+
+def cmd_stage_mail(_: argparse.Namespace, __: LLMClient | None) -> int:
+    from .mail import DEMO_LETTERS, GmailMailbox, agency_alias, demo_letters
+    address, password = os.getenv("GMAIL_ADDRESS", ""), os.getenv("GMAIL_APP_PASSWORD", "")
+    if not address or not password:
+        console.print("[red]GMAIL_ADDRESS і GMAIL_APP_PASSWORD не задано (див. .env.example)[/]")
+        return 2
+    try:
+        GmailMailbox(address, password).stage(demo_letters(address, DATA / "mail_attachments"))
+    except (OSError, RuntimeError, imaplib.IMAP4.error) as exc:
+        console.print(f"[bold red]Пошта недоступна:[/] {exc}")
+        return 1
+    for subject, _file in DEMO_LETTERS:
+        console.print(f"  ✉ {subject}")
+    console.print(f"[green]Готово.[/] 3 листи лежать у «Вхідних» без мітки. Пошук у Gmail: "
+                  f"[bold]from:{agency_alias(address)}[/]")
     return 0
 
 
@@ -219,6 +238,8 @@ def build_parser() -> argparse.ArgumentParser:
     w.set_defaults(func=cmd_watch)
     sub.add_parser("prepare-demo", help="обнулити й підготувати стартовий стан демо (звіти, Reddit-пакет)"
                    ).set_defaults(func=cmd_prepare_demo)
+    sub.add_parser("stage-mail", help="покласти 3 демо-листи «від агенції» у власні «Вхідні» (без надсилання)"
+                   ).set_defaults(func=cmd_stage_mail)
     sub.add_parser("dashboard", help="відкрити живий дашборд у браузері").set_defaults(func=cmd_dashboard)
     sub.add_parser("doctor", help="самоперевірка перед демо: ключ, пошта, мітки, база, документи"
                    ).set_defaults(func=cmd_doctor)

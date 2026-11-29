@@ -183,6 +183,34 @@ def imap_utf7(s: str) -> str:
     return "".join(out)
 
 
+AGENCY_NAME = "ТОВ «Діджитал Хвиля»"
+DEMO_LETTERS = [("Акт за листопад — Google Ads", "Акт_АКТ-2611-01_Google.pdf"),
+                ("Рахунок за листопад — Google Ads", "Рахунок_РАХ-2611-01_Google.pdf"),
+                ("Акт за листопад — Meta Ads", "Акт_АКТ-2611-02_Meta_скан.pdf")]
+
+
+def agency_alias(address: str) -> str:
+    """Псевдонім власної скриньки (user+agency@…): Gmail доставляє на нього у ту саму скриньку."""
+    local, _, domain = address.partition("@")
+    return f"{local}+agency@{domain}"
+
+
+def demo_letters(address: str, attachments_dir: Path) -> list[EmailMessage]:
+    """Три листи «від агенції» для демо. Кладуться у «Вхідні» через IMAP APPEND, а не надсилаються."""
+    out = []
+    for subject, filename in DEMO_LETTERS:
+        em = EmailMessage()
+        em["From"] = email.utils.formataddr((AGENCY_NAME, agency_alias(address)))
+        em["To"], em["Subject"] = address, subject
+        em["Date"] = email.utils.formatdate(localtime=True)
+        em["Message-ID"] = email.utils.make_msgid(domain="agency.demo")
+        em.set_content(f"Добрий день!\n\nНадсилаємо документ: {filename}.\n\nЗ повагою,\n{AGENCY_NAME}")
+        em.add_attachment((attachments_dir / filename).read_bytes(), maintype="application", subtype="pdf",
+                          filename=filename)
+        out.append(em)
+    return out
+
+
 def _decode(value: str | None) -> str:
     return str(make_header(decode_header(value))) if value else ""
 
@@ -218,6 +246,17 @@ class GmailMailbox:
                 out.append(MailMessage(uid=uid.decode(), message_id=msg.get("Message-ID", ""), sender=sender,
                                        subject=_decode(msg.get("Subject")), attachments=files))
             return out
+        finally:
+            m.logout()
+
+    def stage(self, letters: list[EmailMessage]) -> None:
+        """Покласти листи у «Вхідні» (IMAP APPEND) — без надсилання через SMTP."""
+        m = self._imap()
+        try:
+            for em in letters:
+                status, _ = m.append("INBOX", None, imaplib.Time2Internaldate(time.time()), em.as_bytes())
+                if status != "OK":
+                    raise RuntimeError(f"не вдалося покласти лист «{em['Subject']}» у «Вхідні»")
         finally:
             m.logout()
 

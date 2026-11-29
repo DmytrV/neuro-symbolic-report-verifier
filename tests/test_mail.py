@@ -177,3 +177,19 @@ def test_same_file_in_a_new_letter_is_checked_again(env):
     results = w.poll_once()
     assert len(llm.calls) >= 2                                  # конвеєр пройдено заново
     assert results[0].documents[0][0].decision.value == "REJECTED"   # a12: акт уже є в реєстрі
+
+
+def test_demo_letters_come_from_agency_alias_of_own_mailbox(tmp_path: Path) -> None:
+    """Листи для демо кладуться у власну скриньку: «агенція» — це псевдонім +agency, тож відповідь
+    з протоколом теж повертається у власну скриньку і нікуди назовні не йде."""
+    from verifier.mail import agency_alias, demo_letters
+    docs = d.write_documents(tmp_path)
+    letters = demo_letters("dmytro@example.com", tmp_path)
+    assert agency_alias("dmytro@example.com") == "dmytro+agency@example.com"
+    assert [m["Subject"] for m in letters] == ["Акт за листопад — Google Ads", "Рахунок за листопад — Google Ads",
+                                               "Акт за листопад — Meta Ads"]
+    for m in letters:
+        assert "dmytro+agency@example.com" in m["From"] and "Діджитал Хвиля" in str(m["From"])
+        assert m["To"] == "dmytro@example.com"
+    names = [[p.get_filename() for p in m.iter_attachments()] for m in letters]
+    assert names == [[docs["act_google"].name], [docs["invoice_google"].name], [docs["act_meta_scan"].name]]

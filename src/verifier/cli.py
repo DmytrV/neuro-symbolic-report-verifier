@@ -114,6 +114,10 @@ def cmd_stage_mail(_: argparse.Namespace, __: LLMClient | None) -> int:
     if not address or not password:
         console.print("[red]GMAIL_ADDRESS і GMAIL_APP_PASSWORD не задано (див. .env.example)[/]")
         return 2
+    missing = [f for _, f in DEMO_LETTERS if not (DATA / "mail_attachments" / f).exists()]
+    if missing:
+        console.print(f"[red]Немає вкладень {', '.join(missing)} — спершу `uv run verifier prepare-demo`[/]")
+        return 2
     try:
         GmailMailbox(address, password).stage(demo_letters(address, DATA / "mail_attachments"))
     except (OSError, RuntimeError, imaplib.IMAP4.error) as exc:
@@ -121,7 +125,7 @@ def cmd_stage_mail(_: argparse.Namespace, __: LLMClient | None) -> int:
         return 1
     for subject, _file in DEMO_LETTERS:
         console.print(f"  ✉ {subject}")
-    console.print(f"[green]Готово.[/] 3 листи лежать у «Вхідних» без мітки. Пошук у Gmail: "
+    console.print(f"[green]Готово.[/] {len(DEMO_LETTERS)} листи лежать у «Вхідних» без мітки. Пошук у Gmail: "
                   f"[bold]from:{agency_alias(address)}[/]")
     return 0
 

@@ -437,6 +437,7 @@ def test_every_external_source_is_named_and_mapped_to_its_rules():
     from verifier.rules import EXTERNAL_SOURCES, rules_using
     assert "a10" in rules_using("ext:contracts") and "i7" in rules_using("ext:contracts")
     assert "r5" in rules_using("ext:crm")
-    for ext in ["ext:contracts", "ext:crm", "ext:mediaplan", "ext:fx", "ext:registry", "ext:platform_reports",
-                "ext:counterparties", "ext:company"]:
-        assert ext in EXTERNAL_SOURCES and rules_using(ext), ext
+    from verifier.rules import RULESETS
+    used = {i for make in RULESETS.values() for r in make() for i in r.inputs if i.startswith("ext:")}
+    assert used == set(EXTERNAL_SOURCES)  # кожне джерело в графі має назву для дашборда, і навпаки
+    assert "a11" in rules_using("ext:platform_reports")  # валюту для медіаплану визначає звіт майданчика

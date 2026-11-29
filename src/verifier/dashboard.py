@@ -51,6 +51,10 @@ def decision_badge(row: dict) -> str:
     return f"{icon} {decision_label(Decision(row['decision']), DocType(row['doc_type']))}"
 
 
+def pct(rate: float | None) -> str:
+    return "—" if rate is None else f"{rate * 100:g} %".replace(".", ",")
+
+
 # ----------------------------------------------------------------------------- огляд
 def overview(src: Sources, rows: list[dict]) -> None:
     reports = {r["platform"]: r for r in src.all(
@@ -67,7 +71,7 @@ def overview(src: Sources, rows: list[dict]) -> None:
                 "ON p.edrpou = c.counterparty_edrpou ORDER BY valid_to DESC LIMIT 1")
     if k:
         st.info(f"**З чим звіряємо:** договір **{k['number']}** з {k['agency']} — винагорода агенції "
-                f"**{k['agency_fee_rate']:.0%}**".replace("%", " %") + f" від витрат на рекламу, IBAN {k['iban']} · "
+                f"**{pct(k['agency_fee_rate'])}** від витрат на рекламу, IBAN {k['iban']} · "
                 "медіаплан · реєстрації в CRM · курс НБУ · реєстр актів і рахунків. "
                 "Усе це — у розділі «Зовнішні джерела».")
 
@@ -95,10 +99,6 @@ def overview(src: Sources, rows: list[dict]) -> None:
 # ----------------------------------------------------------------------------- зовнішні джерела
 def used_by(ext: str) -> str:
     return "Використовують правила: " + ", ".join(rules_using(ext))
-
-
-def pct(rate: float) -> str:
-    return f"{rate:.0%}".replace("%", " %")
 
 
 def external_sources(src: Sources) -> None:
@@ -134,7 +134,7 @@ def external_sources(src: Sources) -> None:
     c = st.columns(2)
     with c[0]:
         st.subheader("НБУ · офіційний курс")
-        st.dataframe(pd.DataFrame([{"Валюта": r["currency"], "Курс, грн": r["rate"],
+        st.dataframe(pd.DataFrame([{"Валюта": r["currency"], "Курс, грн": money(r["rate"]),
                                     "Період": f"{r['first']} — {r['last']}"} for r in src.all(
             "SELECT currency, rate, MIN(date) AS first, MAX(date) AS last FROM fx_rates GROUP BY 1, 2")]),
             hide_index=True, use_container_width=True)

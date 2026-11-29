@@ -61,7 +61,7 @@ def test_external_sources_view_shows_what_documents_are_checked_against(demo_db)
     assert not at.exception, at.exception
     text = _text(at)
     for expected in ["ДОГ-2026/017-МК", "10 %", d.CONTRACT_IBAN, "ТОВ «Діджитал Хвиля»",
-                     "медіаплан", "CRM", "paid social", "55.62", "Реєстр"]:
+                     "медіаплан", "CRM", "paid social", "55,62", "Реєстр"]:
         assert expected in text, expected
     assert "a10" in text and "i7" in text  # які правила беруть ставку й IBAN з договору
 

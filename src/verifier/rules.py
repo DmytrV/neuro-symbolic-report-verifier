@@ -299,7 +299,7 @@ def _act_rules() -> list[Rule]:
              "media_spend = orig × курс_НБУ", fx_ok, after=["a7"]),
         _fee_rule("a10", after=["a6"]),
         Rule("a11", "Витрати в межах медіаплану", "зовнішнє джерело", Severity.WARNING, 1.0,
-             ["media_spend", "ext:mediaplan"], "spend ≤ 1.05 × budget", budget_ok),
+             ["media_spend", "media_spend_orig", "ext:mediaplan", "ext:platform_reports"], "spend ≤ 1.05 × budget", budget_ok),
         Rule("a12", "Акт не дублює вже отриманий", "зовнішнє джерело", Severity.CRITICAL, 2.0,
              ["act_number", "ext:registry"], "act_number ∉ реєстр", not_duplicate),
     ]

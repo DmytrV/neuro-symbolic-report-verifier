@@ -1,15 +1,16 @@
 """Зовнішні джерела (ERP + CRM компанії) у локальній SQLite-базі.
 
 У реальній компанії ці таблиці синхронізуються з ERP-системою (договори, медіаплан,
-реєстр актів і рахунків) та CRM-системою (реєстрації за міткою кампанії).
+реєстр актів і рахунків) та CRM-системою (реєстрації за каналом і міткою кампанії utm_source).
 Тут вони наповнюються скриптом seed і оновлюються самим модулем після кожного рішення.
 """
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS company (edrpou TEXT PRIMARY KEY, name TEXT);
@@ -20,7 +21,7 @@ CREATE TABLE IF NOT EXISTS contracts (
 CREATE TABLE IF NOT EXISTS mediaplan (
     period TEXT, platform TEXT, budget REAL, currency TEXT, PRIMARY KEY (period, platform));
 CREATE TABLE IF NOT EXISTS crm_registrations (
-    id INTEGER PRIMARY KEY, registered_at TEXT, utm_source TEXT, utm_campaign TEXT, paid INTEGER);
+    id INTEGER PRIMARY KEY, registered_at TEXT, channel TEXT, utm_source TEXT, utm_campaign TEXT, paid INTEGER);
 CREATE TABLE IF NOT EXISTS fx_rates (date TEXT, currency TEXT, rate REAL, PRIMARY KEY (date, currency));
 CREATE TABLE IF NOT EXISTS registry (
     doc_number TEXT, doc_type TEXT, counterparty_edrpou TEXT, platform TEXT, period TEXT,
@@ -95,6 +96,11 @@ class Sources:
             "SELECT COUNT(*) AS n FROM crm_registrations WHERE utm_source=? AND substr(registered_at,1,7)=?",
             platform, period)
         return int(r["n"]) if r else 0
+
+    def crm_channel(self, platform: str) -> str | None:
+        """Канал CRM (як Original source у HubSpot: paid search / paid social), до якого належить майданчик."""
+        r = self.one("SELECT channel FROM crm_registrations WHERE utm_source=? LIMIT 1", platform)
+        return r["channel"] if r else None
 
     def fx_rate(self, date: str, currency: str) -> float | None:
         r = self.one("SELECT rate FROM fx_rates WHERE currency=? AND date<=? ORDER BY date DESC LIMIT 1",

@@ -12,9 +12,10 @@ from __future__ import annotations
 import hashlib
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from . import audit
 from .confidence import metrics_by_path
@@ -53,7 +54,7 @@ MAX_ITERATIONS = 2
 Reporter = Callable[[str, str, dict[str, Any]], None]
 
 
-def _silent(stage: str, msg: str, data: dict[str, Any]) -> None:  # noqa: ARG001
+def _silent(stage: str, msg: str, data: dict[str, Any]) -> None:
     return None
 
 
@@ -158,7 +159,7 @@ class CascadeRoutingSystem:
     def _tier0(self, e: ReportEntity) -> None:
         cfg = TIERS[0]
         self._emit(e, "tier0", f"Tier 0 · {cfg.title}: зчитування всіх полів…")
-        resp = self._call(e, 0, "повне зчитування", extraction_prompt(e.doc_type, self._text_layer(e)),
+        resp = self._call(e, 0, "повне зчитування", extraction_prompt(e.doc_type, self._text_layer(e), e.source_file),
                           schema_for(e.doc_type))
         metrics = metrics_by_path(resp.text, resp.tokens) if resp.tokens else {}
         raw_fields = coerce(e.doc_type, resp.data.get("fields") or {})

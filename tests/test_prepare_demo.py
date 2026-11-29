@@ -21,9 +21,9 @@ def test_prepare_demo_reaches_the_agreed_starting_state(tmp_path: Path):
     summary = prepare_demo(CascadeRoutingSystem(scripted(), src), tmp_path / "data", tmp_path / "out")
     s = state(src)
     assert s["docs"] == {
-        "google_ads_campaigns_2026-11.csv": "APPROVED",
-        "meta_ads_raw_2026-11.xlsx": "NEEDS_REVIEW",
-        "reddit_ads_report_2026-11.csv": "APPROVED",
+        "google_ads_campaigns_2026-11-01_2026-11-29.csv": "APPROVED",
+        "meta_ads_synthetic_2026-11-01_2026-11-29.csv": "NEEDS_REVIEW",
+        "reddit_ads_synthetic_2026-11-01_2026-11-29.csv": "APPROVED",
         "Акт_АКТ-2611-04_Reddit_винагорода12.pdf": "REJECTED",
         "Акт_АКТ-2611-03_Reddit.pdf": "APPROVED",
         "Рахунок_РАХ-2611-03_Reddit.pdf": "REJECTED",

@@ -33,7 +33,7 @@ def test_retries_on_server_error_then_succeeds():
 def test_retries_on_broken_json_from_model():
     broken = json.loads(json.dumps(OK))
     broken["choices"][0]["message"]["content"] = '{"fields": {"a": '
-    c, calls = client([broken, OK])
+    c, _calls = client([broken, OK])
     assert c.complete(TIERS[0], "s", "u", [], {}).data["fields"]["a"] == 1
 
 

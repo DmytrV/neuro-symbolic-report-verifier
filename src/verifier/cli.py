@@ -142,7 +142,7 @@ def cmd_doctor(_: argparse.Namespace, __: LLMClient | None) -> int:
     def check(name: str, fn) -> None:  # type: ignore[no-untyped-def]
         try:
             ok, detail = fn()
-        except Exception as exc:  # будь-яка помилка — це «не пройдено» з поясненням
+        except Exception as exc:  # noqa: BLE001 — будь-яка помилка — це «не пройдено» з поясненням
             ok, detail = False, f"{type(exc).__name__}: {exc}"
         results.append((ok, name, detail))
 

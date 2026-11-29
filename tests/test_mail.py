@@ -10,6 +10,7 @@ from fake_llm import FakeLLM
 
 from verifier import demo_data as d
 from verifier.cascade import CascadeRoutingSystem
+from verifier.fmt import money
 from verifier.mail import Labels, MailMessage, MailWatcher, imap_utf7
 from verifier.sources import Sources
 
@@ -85,11 +86,11 @@ def test_meta_overbilled_act_letter_is_rejected_with_reason(env):
     spec = d.ACTS["meta"]
     box = FakeMailbox([letter("3", "Акт Meta", docs["act_meta_scan"])], {"3": {LABELS.inbox}})
     llm = FakeLLM({0: [{"doc_type": "act"}, act_fields(spec)],
-                   2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}}]})
+                   2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": spec.media_spend_orig}}]})
     watcher(src, tmp, box, llm).poll_once()
     assert box.labels["3"] == {LABELS.bad}
     html = box.replies[0]["html"]
-    assert "ВІДХИЛЕНО" in html and "3 000,00" in html and "149 261,00" in html
+    assert "ВІДХИЛЕНО" in html and "3 000,00" in html and money(spec.media_spend) in html
 
 
 def test_letter_with_several_attachments_rejected_if_any_document_rejected(env):

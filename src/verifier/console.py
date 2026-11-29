@@ -20,7 +20,7 @@ STAGE_STYLE = {
 }
 
 
-def reporter(stage: str, msg: str, data: dict[str, Any]) -> None:  # noqa: ARG001
+def reporter(stage: str, msg: str, data: dict[str, Any]) -> None:
     icon, style = STAGE_STYLE.get(stage, ("·", "white"))
     if stage == "rule" and "УВАГА" in msg:
         style = "yellow"

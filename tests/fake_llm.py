@@ -33,10 +33,12 @@ class FakeLLM:
         self.script = {k: list(v) for k, v in script.items()}
         self.low = low or {}
         self.calls: list[tuple[int, str]] = []
+        self.prompts: list[str] = []
 
     def complete(self, tier: TierConfig, system: str, user_text: str, images_b64: list[str],
                  schema: dict[str, Any]) -> LLMResponse:
         self.calls.append((tier.tier, user_text[:60]))
+        self.prompts.append(user_text)
         data = self.script[tier.tier].pop(0)
         text = json.dumps(data, ensure_ascii=False)
         toks = tokens_for(text, self.low) if tier.logprobs else []

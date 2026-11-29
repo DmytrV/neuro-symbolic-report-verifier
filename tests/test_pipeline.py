@@ -57,7 +57,77 @@ def test_reports_ingested_meta_flagged_by_crm(env):
     assert r.decision == Decision.APPROVED
     assert m.decision == Decision.NEEDS_REVIEW
     assert [w.rule_id for w in m.dag.warnings] == ["r5"]
-    assert src.platform_report("meta", "2026-11")["spend"] == 146261.0
+    assert src.platform_report("meta", "2026-11")["spend"] == 4423.0
+    assert src.platform_report("meta", "2026-11")["currency"] == "GBP"
+    r5 = next(w for w in m.dag.warnings if w.rule_id == "r5")
+    assert r5.actual == 332 and r5.expected == 212 and "paid social" in r5.message
+
+
+# ----------------------------------------------------------------------------- нові звіти (GBP, рідний формат)
+def test_native_reports_keep_the_source_totals():
+    rows = {p: d.report_rows(p) for p in ("google", "meta", "reddit")}
+    assert {p: d.report_spend(p) for p in rows} == {"google": 23815.13, "meta": 4423.00, "reddit": 3499.82}
+    assert {p: sum(r[3] for r in rs) for p, rs in rows.items()} == {"google": 437, "meta": 332, "reddit": 48}
+    assert sum(r[2] for r in rows["google"]) == 11521
+    assert all(r[1] is None for r in rows["google"]) and all(r[2] is None for r in rows["meta"])
+
+
+def test_pound_amounts_with_thousands_separators_are_parsed():
+    from verifier.extraction import to_number
+    assert to_number("£6,941.13") == 6941.13
+    assert to_number("£765.77") == 765.77
+    assert to_number("6,547") == 6547
+
+
+def test_currency_symbol_is_normalised_to_code():
+    from verifier.extraction import coerce
+    assert coerce(DocType.PLATFORM_REPORT, {"currency": "£"})["currency"] == "GBP"
+    assert coerce(DocType.PLATFORM_REPORT, {"currency": "gbp"})["currency"] == "GBP"
+    assert coerce(DocType.ACT, {"orig_currency": "£"})["orig_currency"] == "GBP"
+
+
+def test_report_prompt_carries_the_file_name(env):
+    src, tmp, reports, _ = env      # період і майданчик Google і Reddit видно лише з назви файлу
+    llm = FakeLLM({0: [report_fields("google")]})
+    process_file(CascadeRoutingSystem(llm, src), reports[0], tmp / "out", doc_type=DocType.PLATFORM_REPORT)
+    assert "google_ads_campaigns_2026-11-01_2026-11-29.csv" in llm.prompts[0]
+
+
+def test_invoice_prompt_does_not_carry_the_file_name(env):
+    src, tmp, reports, docs = env    # «Рахунок_РАХ-2611-01…» у промпті модель плутала з номером акта-підстави
+    ingest_reports(src, tmp, reports)
+    spec = d.ACTS["google"]
+    llm = FakeLLM({0: [act_fields(spec), invoice_fields(spec, "РАХ-2611-01")]})
+    cas = CascadeRoutingSystem(llm, src)
+    process_file(cas, docs["act_google"], tmp / "out")
+    process_file(cas, docs["invoice_google"], tmp / "out")
+    assert all("Рахунок_РАХ" not in p and "Акт_АКТ" not in p for p in llm.prompts)
+
+
+def test_missing_impressions_or_clicks_columns_are_not_violations(env):
+    src, tmp, reports, _ = env
+    g, m, _ = ingest_reports(src, tmp, reports)
+    for rep in (g, m):
+        r1 = next(r for r in rep.dag.results if r.rule_id == "r1")
+        assert r1.skipped and r1.passed
+    assert src.platform_report("google", "2026-11")["impressions"] is None
+    assert src.platform_report("meta", "2026-11")["clicks"] is None
+    assert src.platform_report("reddit", "2026-11")["impressions"] == 268160
+
+
+def test_crm_channels_are_hubspot_style(env):
+    src = env[0]
+    assert src.crm_channel("google") == "paid search"
+    assert src.crm_channel("meta") == src.crm_channel("reddit") == "paid social"
+    assert src.crm_count("meta", "2026-11") == 212
+
+
+def test_acts_are_in_hryvnia_at_the_nbu_pound_rate():
+    g, m = d.ACTS["google"], d.ACTS["meta"]
+    assert (g.orig_currency, g.fx_rate, g.media_spend_orig) == ("GBP", 55.62, 23815.13)
+    assert g.media_spend == round(23815.13 * 55.62, 2)
+    assert round(m.media_spend - round(4423.00 * 55.62, 2), 2) == 3000.00
+    assert d.ACTS["reddit_fee12"].fee == round(d.ACTS["reddit"].media_spend * 0.12, 2)
 
 
 def test_google_act_then_invoice(env):
@@ -84,13 +154,14 @@ def test_meta_act_overbilled_is_rejected_after_tier2_confirms(env):
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
     spec = d.ACTS["meta"]
-    confirm = {"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}}
+    confirm = {"fields": {"media_spend": spec.media_spend, "media_spend_orig": spec.media_spend_orig,
+                          "fx_rate": spec.fx_rate}}
     llm = FakeLLM({0: [act_fields(spec)], 2: [confirm]})
     act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_meta_scan"], tmp / "out", doc_type=DocType.ACT)
     assert act.decision == Decision.REJECTED
     assert [c[0] for c in llm.calls] == [0, 2]
     a8 = next(r for r in act.dag.results if r.rule_id == "a8")
-    assert not a8.passed and a8.delta == 3000.0
+    assert not a8.passed and a8.delta == 3000.0 and "3 000,00" in a8.message      # у гривні, за курсом НБУ
     assert act.error_origin == "document"
     assert any(r.event == "self_correction" and r.details["origin"] == "document" for r in act.audit)
     assert src.registry_doc("act", spec.number)["status"] == "REJECTED"
@@ -141,7 +212,7 @@ def test_invoice_for_rejected_act_is_blocked(env):
     ingest_reports(src, tmp, reports)
     spec = d.ACTS["meta"]
     llm = FakeLLM({0: [act_fields(spec), invoice_fields(spec, "РАХ-2611-02")],
-                   2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}},
+                   2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": spec.media_spend_orig}},
                        {"fields": {"act_number": spec.number, "total_with_vat": spec.total}}]})
     cas = CascadeRoutingSystem(llm, src)
     process_file(cas, docs["act_meta_scan"], tmp / "out", doc_type=DocType.ACT)
@@ -193,7 +264,7 @@ def test_crm_threshold_is_configurable(env):
 def test_accepted_report_protocol_says_accepted(env):
     src, tmp, reports, _ = env
     llm = FakeLLM({0: [report_fields("google")]})
-    rep, out = process_file(CascadeRoutingSystem(llm, src), reports[0], tmp / "out",
+    _rep, out = process_file(CascadeRoutingSystem(llm, src), reports[0], tmp / "out",
                             doc_type=DocType.PLATFORM_REPORT)
     html = (out / "protocol.html").read_text()
     assert "ПРИЙНЯТО" in html and "ЗАТВЕРДЖЕНО" not in html
@@ -203,13 +274,13 @@ def test_numbers_written_as_text_are_understood(env):
     src, tmp, reports, _ = env
     rep = report_fields("reddit")
     for it in rep["items"]:
-        it["spend"] = f"${it['spend']:,.2f}"           # "$1,141.50" — як у звіті Reddit
-        it["clicks"] = f"{it['clicks']:,}".replace(",", " ")
-    rep["fields"]["total_spend"] = "1 968,15"
+        it["spend"] = f"£{it['spend']:,.2f}"           # "£2,312.49" — як у звіті Google
+        it["impressions"] = f"{it['impressions']:,.0f}".replace(",", " ")
+    rep["fields"]["total_spend"] = "3 499,82"
     llm = FakeLLM({0: [rep]})
     out, _ = process_file(CascadeRoutingSystem(llm, src), reports[2], tmp / "out", doc_type=DocType.PLATFORM_REPORT)
     assert out.decision == Decision.APPROVED, [r.message for r in out.dag.critical_failures]
-    assert src.platform_report("reddit", "2026-11")["spend"] == 1968.15
+    assert src.platform_report("reddit", "2026-11")["spend"] == 3499.82
 
 
 def test_scan_without_text_layer_is_classified_by_tier0(env):
@@ -217,7 +288,7 @@ def test_scan_without_text_layer_is_classified_by_tier0(env):
     ingest_reports(src, tmp, reports)
     spec = d.ACTS["meta"]
     llm = FakeLLM({0: [{"doc_type": "act"}, act_fields(spec)],
-                   2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}}]})
+                   2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": spec.media_spend_orig}}]})
     act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_meta_scan"], tmp / "out")
     assert act.doc_type == DocType.ACT and act.decision == Decision.REJECTED
 
@@ -237,7 +308,7 @@ def test_corrected_invoice_after_rejected_one_is_not_double_payment(env):
     assert good.decision == Decision.READY_TO_PAY, [r.message for r in good.dag.critical_failures]
 
 
-def test_usd_act_without_rate_is_not_silently_accepted(env):
+def test_foreign_currency_act_without_rate_is_not_silently_accepted(env):
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
     spec = d.ACTS["reddit"]
@@ -247,7 +318,7 @@ def test_usd_act_without_rate_is_not_silently_accepted(env):
     assert "a9" in [r.rule_id for r in act.dag.critical_failures]
 
 
-def test_usd_act_rejected_when_rate_missing_in_registry(env):
+def test_foreign_currency_act_rejected_when_rate_missing_in_registry(env):
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
     src.exec("DELETE FROM fx_rates")
@@ -311,11 +382,19 @@ def test_latin_lookalike_letters_in_document_numbers_are_normalised(env):
     assert act.decision == Decision.APPROVED and inv.decision == Decision.READY_TO_PAY
 
 
+def hryvnia_platform(src, spec):
+    """Майданчик, що звітує в гривні (як Google до переходу на фунти): звіт і медіаплан у UAH."""
+    src.exec("UPDATE platform_reports SET currency='UAH', spend=? WHERE platform=?", spec.media_spend, spec.platform)
+    src.exec("UPDATE mediaplan SET currency='UAH', budget=? WHERE platform=?", spec.media_spend * 1.02, spec.platform)
+
+
 def test_spurious_foreign_amount_on_hryvnia_act_does_not_trigger_escalation(env):
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
-    spec = d.ACTS["google"]                       # Google звітує в гривні
-    llm = FakeLLM({0: [act_fields(spec, media_spend_orig=spec.media_spend)]})   # модель вписала зайве поле
+    spec = d.ACTS["google"]
+    hryvnia_platform(src, spec)
+    llm = FakeLLM({0: [act_fields(spec, media_spend_orig=spec.media_spend, orig_currency=None,
+                                  fx_rate=None)]})   # модель вписала зайве поле
     act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
     assert act.decision == Decision.APPROVED
     assert [c[0] for c in llm.calls] == [0]
@@ -325,9 +404,9 @@ def test_reread_that_does_not_change_the_violation_stops_after_one_iteration(env
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
     spec = d.ACTS["meta"]
-    llm = FakeLLM({0: [act_fields(spec, media_spend_orig=spec.media_spend)],          # зайве поле від Tier 0
-                   2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}},
-                       {"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}}]})
+    llm = FakeLLM({0: [act_fields(spec, executor_name=None)],          # Tier 0 ще й пропустив назву агенції
+                   2: [{"fields": {"executor_name": d.AGENCY["name"], "media_spend": spec.media_spend}},
+                       {"fields": {"executor_name": d.AGENCY["name"], "media_spend": spec.media_spend}}]})
     act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_meta_scan"], tmp / "out", doc_type=DocType.ACT)
     assert act.decision == Decision.REJECTED and act.error_origin == "document"
     assert [c[0] for c in llm.calls] == [0, 2]
@@ -347,6 +426,8 @@ def test_media_plan_limit_uses_hryvnia_amount_for_hryvnia_platform(env):
     src, tmp, reports, docs = env
     ingest_reports(src, tmp, reports)
     spec = d.ACTS["google"]
-    llm = FakeLLM({0: [act_fields(spec, media_spend_orig=999999.0)]})   # вигадана «сума у валюті»
+    hryvnia_platform(src, spec)
+    llm = FakeLLM({0: [act_fields(spec, media_spend_orig=999999.0, orig_currency=None,
+                                  fx_rate=None)]})   # вигадана «сума у валюті»
     act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
     assert act.decision == Decision.APPROVED, [r.message for r in act.dag.warnings]

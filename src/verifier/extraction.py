@@ -18,7 +18,7 @@ FIELD_LABELS: dict[DocType, dict[str, str]] = {
         "account_name": "Рекламний акаунт",
         "period_start": "Початок періоду (YYYY-MM-DD)",
         "period_end": "Кінець періоду (YYYY-MM-DD)",
-        "currency": "Валюта (UAH / USD / EUR)",
+        "currency": "Валюта (UAH / USD / EUR / GBP)",
         "total_impressions": "Разом покази",
         "total_clicks": "Разом кліки",
         "total_conversions": "Разом конверсії (реєстрації)",
@@ -35,8 +35,8 @@ FIELD_LABELS: dict[DocType, dict[str, str]] = {
         "customer_name": "Замовник",
         "customer_edrpou": "ЄДРПОУ замовника",
         "contract_number": "Номер договору",
-        "media_spend_orig": "Сума витрат в ІНОЗЕМНІЙ валюті (USD/EUR), лише якщо в акті прямо надруковано суму у валюті й курс НБУ; для актів лише в гривні — null",
-        "orig_currency": "Код іноземної валюти (USD/EUR), лише якщо в акті є сума у валюті; інакше null",
+        "media_spend_orig": "Сума витрат в ІНОЗЕМНІЙ валюті (USD/EUR/GBP), лише якщо в акті прямо надруковано суму у валюті й курс НБУ; для актів лише в гривні — null",
+        "orig_currency": "Код іноземної валюти (USD/EUR/GBP), лише якщо в акті є сума у валюті; інакше null",
         "fx_rate": "Курс НБУ, лише якщо надрукований в акті; інакше null",
         "media_spend": "Витрати на рекламу, грн",
         "agency_fee": "Винагорода агенції, грн",
@@ -77,8 +77,8 @@ NUMERIC = {
 ITEM_SCHEMA: dict[DocType, dict[str, Any]] = {
     DocType.PLATFORM_REPORT: {
         "type": "object",
-        "properties": {"campaign_name": {"type": "string"}, "impressions": {"type": "number"},
-                       "clicks": {"type": "number"}, "conversions": {"type": "number"},
+        "properties": {"campaign_name": {"type": "string"}, "impressions": {"type": ["number", "null"]},
+                       "clicks": {"type": ["number", "null"]}, "conversions": {"type": ["number", "null"]},
                        "spend": {"type": "number"}},
         "required": ["campaign_name", "impressions", "clicks", "conversions", "spend"],
     },
@@ -125,17 +125,21 @@ ITEM_HINT = {
     DocType.PLATFORM_REPORT: (
         "items — кожна кампанія окремим рядком (рядок «Total/Разом» у items не включай). "
         "Зведи назви показників до канонічних: Impr./Impressions -> impressions; Clicks/Link clicks -> clicks; "
-        "Conversions/Results/Sign ups -> conversions; Cost/Amount spent/Spend -> spend. "
+        "Conversions/Results/Total Results/Sign ups -> conversions; Cost/Amount spent (GBP)/Amount Spent (GBP)/"
+        "Spend -> spend. Якщо стовпця в звіті немає (наприклад, показів чи кліків), пиши null, а не 0. "
         "total_* — значення з рядка підсумку, якщо він є у файлі, інакше null. "
-        "platform: google, meta або reddit."
+        "currency — код валюти (£ або «(GBP)» у назві стовпця — GBP). "
+        "platform: google, meta або reddit. Якщо майданчик чи період не вказано у вмісті, візьми їх із назви файлу."
     ),
     DocType.ACT: "items — рядки таблиці акта (найменування послуги і сума без ПДВ). platform: google, meta або reddit.",
     DocType.INVOICE: "items — рядки таблиці рахунку (найменування і сума без ПДВ).",
 }
 
 
-def extraction_prompt(doc_type: DocType, text_layer: str) -> str:
+def extraction_prompt(doc_type: DocType, text_layer: str, file_name: str = "") -> str:
     parts = [f"Тип документа: {doc_type.value}. Зчитай усі поля за схемою. {ITEM_HINT[doc_type]}"]
+    if file_name and doc_type == DocType.PLATFORM_REPORT:   # період і майданчик часто є лише в назві вивантаження
+        parts.append(f"Назва файлу: {file_name}")            # (в актах назва файлу лише плутає номери документів)
     if text_layer.strip():
         parts.append("Текстовий шар документа (може бути неповним; головне джерело — зображення, якщо воно є):\n"
                      + text_layer[:60000])
@@ -146,8 +150,8 @@ def reread_prompt(doc_type: DocType, field_ids: list[str], error_tokens: list[st
                   current: dict[str, Any]) -> str:
     """Структурований токен діагностики F_err(t) — жорстке обмеження для перечитування."""
     lines = [
-        f"Тип документа: {doc_type.value}. Попередня модель зчитала ці поля з низькою впевненістю "
-        f"або вони порушують контрольні співвідношення. Уважно перечитай З ОРИГІНАЛУ лише поля: {', '.join(field_ids)}.",
+        (f"Тип документа: {doc_type.value}. Попередня модель зчитала ці поля з низькою впевненістю "
+        f"або вони порушують контрольні співвідношення. Уважно перечитай З ОРИГІНАЛУ лише поля: {', '.join(field_ids)}."),
         f"Попередні значення: {current}",
     ]
     if error_tokens:
@@ -185,6 +189,7 @@ def coerce_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 # Латинські літери, що виглядають як кириличні: модель може прочитати «АКТ» як «AKT».
 LOOKALIKE = str.maketrans("ABCEHKMOPTXaceopx", "АВСЕНКМОРТХасеорх")
+CURRENCY_SYMBOLS = {"£": "GBP", "$": "USD", "€": "EUR", "₴": "UAH", "грн": "UAH"}
 DOC_NUMBERS = {"act_number", "invoice_number", "contract_number"}
 
 
@@ -208,6 +213,8 @@ def coerce(doc_type: DocType, fields: dict[str, Any]) -> dict[str, Any]:
             v = canon_doc_number(v)
         if k in {"executor_edrpou", "customer_edrpou"} and v is not None:
             v = "".join(ch for ch in str(v) if ch.isdigit())
+        if k in {"currency", "orig_currency"} and isinstance(v, str):
+            v = CURRENCY_SYMBOLS.get(v.strip(), v.strip().upper())
         if k == "platform" and isinstance(v, str):
             v = v.strip().lower()
             for p in ("google", "meta", "reddit"):

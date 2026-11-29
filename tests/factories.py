@@ -10,7 +10,7 @@ from verifier.pipeline import process_file
 
 
 def act_fields(spec: d.ActSpec, **over):
-    f = {"act_number": spec.number, "act_date": spec.date, "period_start": "2026-11-01", "period_end": "2026-11-30",
+    f = {"act_number": spec.number, "act_date": spec.date, "period_start": "2026-11-01", "period_end": "2026-11-29",
          "platform": spec.platform, "executor_name": d.AGENCY["name"], "executor_edrpou": d.AGENCY["edrpou"],
          "customer_name": d.COMPANY["name"], "customer_edrpou": d.COMPANY["edrpou"],
          "contract_number": d.CONTRACT["number"], "media_spend_orig": spec.media_spend_orig,
@@ -33,20 +33,12 @@ def invoice_fields(spec: d.ActSpec, number: str, iban: str = d.CONTRACT["iban"])
 
 
 def report_fields(platform: str):
-    if platform == "google":
-        rows, cur = [(g[0], g[1], g[2], g[3], g[4]) for g in d.GOOGLE], "UAH"
-        totals = True
-    elif platform == "meta":
-        rows, cur, totals = [(m[0], m[2], m[3], m[4], m[5]) for m in d.META], "UAH", False
-    else:
-        rows, cur, totals = [(r[0], r[1], r[2], r[3], r[4]) for r in d.REDDIT], "USD", True
-    items = [{"campaign_name": n, "impressions": i, "clicks": c, "conversions": v, "spend": s} for n, i, c, v, s in rows]
-    f = {"platform": platform, "account_name": "acc", "period_start": "2026-11-01", "period_end": "2026-11-30",
-         "currency": cur, "total_impressions": None, "total_clicks": None, "total_conversions": None,
+    """Відповідь моделі для звіту в рідному форматі: рядка «Разом» у файлах немає, частини стовпців теж."""
+    items = [{"campaign_name": n, "impressions": i, "clicks": c, "conversions": v, "spend": s}
+             for n, i, c, v, s in d.report_rows(platform)]
+    f = {"platform": platform, "account_name": None, "period_start": "2026-11-01", "period_end": "2026-11-29",
+         "currency": d.CURRENCY, "total_impressions": None, "total_clicks": None, "total_conversions": None,
          "total_spend": None}
-    if totals:
-        f.update(total_impressions=sum(r[1] for r in rows), total_clicks=sum(r[2] for r in rows),
-                 total_conversions=sum(r[3] for r in rows), total_spend=round(sum(r[4] for r in rows), 2))
     return {"fields": f, "items": items}
 
 

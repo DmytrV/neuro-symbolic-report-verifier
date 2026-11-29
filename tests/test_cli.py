@@ -25,7 +25,7 @@ def run(argv, llm):
 def test_seed_and_gen_prepare_data(capsys, workdir):
     out = capsys.readouterr().out
     assert "Стрімлайф" in out
-    assert (workdir / "data" / "reports" / "google_ads_campaigns_2026-11.csv").exists()
+    assert (workdir / "data" / "reports" / "google_ads_campaigns_2026-11-01_2026-11-29.csv").exists()
     assert any((workdir / "data" / "mail_attachments").glob("*Google.pdf"))
 
 

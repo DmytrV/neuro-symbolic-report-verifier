@@ -35,7 +35,7 @@ class Labels:
     bad: str = "Відхилено"
 
     @classmethod
-    def from_env(cls) -> "Labels":
+    def from_env(cls) -> Labels:
         d = cls()
         return cls(inbox=os.getenv("GMAIL_LABEL_IN", d.inbox), ok=os.getenv("GMAIL_LABEL_OK", d.ok),
                    bad=os.getenv("GMAIL_LABEL_BAD", d.bad))
@@ -99,7 +99,7 @@ class MailWatcher:
                         docs.append(self._check(msg, name, data))
                     except ModelCallError:
                         raise
-                    except Exception as exc:  # бите або нечитабельне вкладення — лист відхиляємо з поясненням
+                    except Exception as exc:  # noqa: BLE001 — бите або нечитабельне вкладення — лист відхиляємо з поясненням
                         unreadable.append((name, str(exc)))
                         self._say(f"Вкладення «{name}» не вдалося прочитати: {exc}")
             except ModelCallError as exc:  # мітку не змінюємо: лист буде перевірено в наступному циклі
@@ -136,7 +136,7 @@ class MailWatcher:
         while True:
             try:
                 self.poll_once()
-            except Exception as exc:  # мережа, IMAP — пробуємо знову в наступному циклі
+            except Exception as exc:  # noqa: BLE001 — мережа, IMAP — пробуємо знову в наступному циклі
                 self._say(f"Пошта тимчасово недоступна: {exc}. Повтор через {every:.0f} с")
             time.sleep(every)
 

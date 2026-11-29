@@ -22,16 +22,24 @@ def record(e: ReportEntity, cascade: CascadeRoutingSystem, out_root: Path) -> Pa
     if e.doc_type == DocType.PLATFORM_REPORT and e.decision != Decision.REJECTED:
         items = e.items
 
-        def total(field: str, key: str) -> float:
+        def total(field: str, key: str) -> float | None:
+            """Підсумок зі звіту або сума рядків; None — стовпця у вивантаженні немає зовсім."""
             v = e.value(field)
-            return float(v) if v is not None else sum(float(i.get(key) or 0) for i in items)
+            if v is not None:
+                return float(v)
+            vals = [float(i[key]) for i in items if i.get(key) is not None]
+            return sum(vals) if vals else None
+
+        def count(field: str, key: str) -> int | None:
+            v = total(field, key)
+            return None if v is None else round(v)
 
         src.upsert_platform_report({
             "platform": platform, "period": period, "currency": e.value("currency", "UAH"),
-            "impressions": int(total("total_impressions", "impressions")),
-            "clicks": int(total("total_clicks", "clicks")),
-            "conversions": int(total("total_conversions", "conversions")),
-            "spend": round(total("total_spend", "spend"), 2), "doc_id": e.doc_id})
+            "impressions": count("total_impressions", "impressions"),
+            "clicks": count("total_clicks", "clicks"),
+            "conversions": count("total_conversions", "conversions") or 0,
+            "spend": round(total("total_spend", "spend") or 0.0, 2), "doc_id": e.doc_id})
     elif e.doc_type == DocType.ACT:
         src.upsert_registry({
             "doc_number": e.value("act_number"), "doc_type": "act", "counterparty_edrpou": e.value("executor_edrpou"),

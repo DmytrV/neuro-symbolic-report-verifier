@@ -10,8 +10,9 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from .fmt import money
 from .models import Decision, DocType, ReportEntity, RuleCategory, RuleResult, Severity
@@ -40,7 +41,7 @@ class Rule:
     weight: float
     inputs: list[str]
     formula: str
-    check: Callable[["Ctx"], Outcome]
+    check: Callable[[Ctx], Outcome]
     after: list[str] = field(default_factory=list)  # правила, результат яких потрібен раніше
 
 
@@ -90,13 +91,20 @@ def _report_rules() -> list[Rule]:
     def items(c: Ctx) -> list[dict[str, Any]]:
         return c.e.items
 
-    def clicks_le_impr(c: Ctx) -> Outcome:
-        bad = [i["campaign_name"] for i in items(c) if (i.get("clicks") or 0) > (i.get("impressions") or 0)]
-        return Outcome(not bad, message="" if not bad else f"кліків більше, ніж показів: {', '.join(bad)}")
+    def not_greater(small: str, big: str, text: str, missing: str) -> Callable[[Ctx], Outcome]:
+        """small_i ≤ big_i по кампаніях; стовпця, якого немає у вивантаженні (None), не вигадуємо."""
+        def chk(c: Ctx) -> Outcome:
+            pairs = [i for i in items(c) if i.get(small) is not None and i.get(big) is not None]
+            if not pairs:
+                return skip(missing)
+            bad = [i["campaign_name"] for i in pairs if float(i[small]) > float(i[big])]
+            return Outcome(not bad, message="" if not bad else f"{text}: {', '.join(bad)}")
+        return chk
 
-    def conv_le_clicks(c: Ctx) -> Outcome:
-        bad = [i["campaign_name"] for i in items(c) if (i.get("conversions") or 0) > (i.get("clicks") or 0)]
-        return Outcome(not bad, message="" if not bad else f"конверсій більше, ніж кліків: {', '.join(bad)}")
+    clicks_le_impr = not_greater("clicks", "impressions", "кліків більше, ніж показів",
+                                 "у звіті немає показів або кліків — правило не застосовне")
+    conv_le_clicks = not_greater("conversions", "clicks", "конверсій більше, ніж кліків",
+                                 "у звіті немає кліків — правило не застосовне")
 
     def sum_metric(key: str, total: str, label: str) -> Callable[[Ctx], Outcome]:
         def chk(c: Ctx) -> Outcome:
@@ -117,8 +125,10 @@ def _report_rules() -> list[Rule]:
             return skip("немає конверсій")
         diff = abs(reported - crm) / max(reported, 1)
         ok = diff <= c.crm_threshold
+        channel = c.src.crm_channel(c.platform)
+        where = f"у CRM ({channel} · {c.platform})" if channel else "у CRM"
         return Outcome(ok, crm, reported, round(diff * 100, 1),
-                       "" if ok else f"майданчик звітує {reported:.0f} реєстрацій, у CRM {crm} "
+                       "" if ok else f"майданчик звітує {reported:.0f} реєстрацій, {where} {crm} "
                                      f"(розбіжність {diff:.0%} > {c.crm_threshold:.0%}) — перевірити атрибуцію")
 
     def within_budget(c: Ctx) -> Outcome:
@@ -233,7 +243,12 @@ def _act_rules() -> list[Rule]:
             return skip("звіт майданчика відсутній")
         if r["currency"] == "UAH":
             return _money_eq("Витрати на рекламу (акт ↔ звіт майданчика)", r["spend"], c.num("media_spend"))
-        return _money_eq(f"Витрати {r['currency']} (акт ↔ звіт майданчика)", r["spend"], c.num("media_spend_orig"))
+        # валютний майданчик: звіряємо гривні акта з незалежними джерелами — звітом і курсом НБУ
+        nbu = c.src.fx_rate(c.s("act_date"), r["currency"])
+        if nbu is None:   # курсу немає (це ловить a9) — звіряємо хоча б суму у валюті
+            return _money_eq(f"Витрати {r['currency']} (акт ↔ звіт майданчика)", r["spend"], c.num("media_spend_orig"))
+        return _money_eq(f"Витрати на рекламу (акт ↔ звіт майданчика {money(r['spend'])} {r['currency']} × "
+                         f"курс НБУ {nbu})", round(r["spend"] * nbu, 2), c.num("media_spend"))
 
     def fx_ok(c: Ctx) -> Outcome:
         r = c.src.platform_report(c.platform, c.period)
@@ -276,7 +291,8 @@ def _act_rules() -> list[Rule]:
         Rule("a7", "Є звіт майданчика за цей місяць", "крос-документ", Severity.CRITICAL, 1.0,
              ["platform", "period_start", "ext:platform_reports"], "звіт(platform, period) ∈ БД", report_exists),
         Rule("a8", "Витрати в акті = витрати у звіті майданчика", "крос-документ", Severity.CRITICAL, 3.0,
-             ["media_spend", "media_spend_orig", "ext:platform_reports"], "media_spend = spend_звіту",
+             ["media_spend", "media_spend_orig", "ext:platform_reports", "ext:fx"],
+             "media_spend = spend_звіту (× курс НБУ для валютного майданчика)",
              spend_matches, after=["a7"]),
         Rule("a9", "Перерахунок у гривню за курсом НБУ", "зовнішнє джерело", Severity.CRITICAL, 1.0,
              ["media_spend_orig", "fx_rate", "media_spend", "ext:fx", "ext:platform_reports"],
@@ -388,7 +404,7 @@ class GraphVerificationSystem:
                 continue
             try:
                 o = r.check(ctx)
-            except Exception as exc:  # некоректні дані поля не повинні валити конвеєр
+            except Exception as exc:  # noqa: BLE001 — некоректні дані поля не повинні валити конвеєр
                 o = Outcome(False, message=f"не вдалося перевірити: {exc}")
             results.append(RuleResult(
                 rule_id=r.rule_id, name=r.name, category=r.category, severity=r.severity, weight=r.weight,
@@ -404,7 +420,7 @@ class GraphVerificationSystem:
         out: list[str] = []
         for r in entity.dag.critical_failures:
             for i in r.inputs:
-                if i.startswith("ext:") or i.startswith("items."):
+                if i.startswith(("ext:", "items.")):
                     continue
                 if i in entity.fields and i not in out:
                     out.append(i)

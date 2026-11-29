@@ -151,8 +151,8 @@ def details(entities: list[ReportEntity]) -> None:
         hovertemplate="%{y}<br>S_conf = %{x:.3f}<extra></extra>"))
     fig.add_vline(x=TAU_HIGH, line_dash="dash", line_color=GREEN)
     fig.add_vline(x=TAU_LOW, line_dash="dash", line_color=RED)
-    fig.update_layout(height=max(260, 24 * len(fields)), margin=dict(l=10, r=10, t=10, b=10),
-                      xaxis=dict(range=[0, 1.01], title="S_conf"), yaxis=dict(autorange="reversed"))
+    fig.update_layout(height=max(260, 24 * len(fields)), margin={"l": 10, "r": 10, "t": 10, "b": 10},
+                      xaxis={"range": [0, 1.01], "title": "S_conf"}, yaxis={"autorange": "reversed"})
     st.plotly_chart(fig, use_container_width=True)
 
     st.markdown("**Граф правил G = (F, D, C, W)** — 🟩 виконано · 🟥 критичне порушення · 🟨 попередження · ⬜ пропущено")
@@ -180,11 +180,11 @@ def costs(entities: list[ReportEntity]) -> None:
     c = st.columns(2)
     fig = go.Figure(go.Bar(x=agg["Tier"], y=agg["вартість"], marker_color=[TIER_COLORS[t] for t in agg["tier"]],
                            text=[f"${v:.4f}" for v in agg["вартість"]], textposition="outside"))
-    fig.update_layout(title="Вартість по рівнях каскаду, $", height=330, margin=dict(l=10, r=10, t=40, b=10))
+    fig.update_layout(title="Вартість по рівнях каскаду, $", height=330, margin={"l": 10, "r": 10, "t": 40, "b": 10})
     c[0].plotly_chart(fig, use_container_width=True)
     fig2 = go.Figure(go.Pie(labels=agg["Tier"], values=agg["викликів"], hole=0.55,
                             marker_colors=[TIER_COLORS[t] for t in agg["tier"]]))
-    fig2.update_layout(title="Скільки викликів на кожному рівні", height=330, margin=dict(l=10, r=10, t=40, b=10))
+    fig2.update_layout(title="Скільки викликів на кожному рівні", height=330, margin={"l": 10, "r": 10, "t": 40, "b": 10})
     c[1].plotly_chart(fig2, use_container_width=True)
     st.caption("Дорога модель вмикається лише там, де дешева засумнівалася або порушено правило — звідси економія каскаду.")
 

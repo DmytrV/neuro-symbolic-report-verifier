@@ -23,7 +23,7 @@ def demo_db(tmp_path: Path, monkeypatch) -> Path:
     ingest_reports(src, tmp_path, d.write_reports(tmp_path / "reports"))
     docs = d.write_documents(tmp_path / "docs")
     spec = d.ACTS["meta"]
-    llm = FakeLLM({0: [act_fields(spec)], 2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": None}}]})
+    llm = FakeLLM({0: [act_fields(spec)], 2: [{"fields": {"media_spend": spec.media_spend, "media_spend_orig": spec.media_spend_orig}}]})
     from verifier.models import DocType
     process_file(CascadeRoutingSystem(llm, src), docs["act_meta_scan"], tmp_path / "out", doc_type=DocType.ACT)
     monkeypatch.setenv("VERIFIER_DB", str(db))

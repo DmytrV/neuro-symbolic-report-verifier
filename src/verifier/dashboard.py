@@ -25,6 +25,7 @@ from verifier.models import (
     Severity,
     decision_label,
 )
+from verifier.rules import rules_using, sources_of
 from verifier.sources import Sources
 
 DB = Path(os.getenv("VERIFIER_DB", "data/db/verifier.sqlite"))
@@ -62,6 +63,14 @@ def overview(src: Sources, rows: list[dict]) -> None:
     c[2].metric("Витрати на моделі ШІ", f"${sum(r['cost_usd'] or 0 for r in rows):.4f}")
     c[3].metric("Ескалацій на Tier 2", sum((r["max_tier"] or 0) == 2 for r in rows))
 
+    k = src.one("SELECT c.*, p.name AS agency FROM contracts c LEFT JOIN counterparties p "
+                "ON p.edrpou = c.counterparty_edrpou ORDER BY valid_to DESC LIMIT 1")
+    if k:
+        st.info(f"**З чим звіряємо:** договір **{k['number']}** з {k['agency']} — винагорода агенції "
+                f"**{k['agency_fee_rate']:.0%}**".replace("%", " %") + f" від витрат на рекламу, IBAN {k['iban']} · "
+                "медіаплан · реєстрації в CRM · курс НБУ · реєстр актів і рахунків. "
+                "Усе це — у розділі «Зовнішні джерела».")
+
     st.subheader("Зведення по майданчиках — лише перевірені цифри")
     table = []
     for p, title in PLATFORMS.items():
@@ -81,6 +90,77 @@ def overview(src: Sources, rows: list[dict]) -> None:
                             if act else "ще не надходив"),
         })
     st.dataframe(pd.DataFrame(table), hide_index=True, use_container_width=True)
+
+
+# ----------------------------------------------------------------------------- зовнішні джерела
+def used_by(ext: str) -> str:
+    return "Використовують правила: " + ", ".join(rules_using(ext))
+
+
+def pct(rate: float) -> str:
+    return f"{rate:.0%}".replace("%", " %")
+
+
+def external_sources(src: Sources) -> None:
+    st.caption("Незалежні дані, з якими граф правил звіряє кожен документ. Модель ШІ лише зчитує документ — "
+               "рішення ухвалюють правила на основі цих джерел.")
+
+    st.subheader("ERP · договір з агенцією")
+    contracts = src.all("SELECT c.*, p.name AS agency FROM contracts c "
+                        "LEFT JOIN counterparties p ON p.edrpou = c.counterparty_edrpou")
+    st.dataframe(pd.DataFrame([{
+        "Договір": k["number"], "Агенція": k["agency"], "ЄДРПОУ": k["counterparty_edrpou"], "Предмет": k["subject"],
+        "Діє": f"{k['valid_from']} — {k['valid_to']}", "Винагорода агенції": pct(k["agency_fee_rate"]),
+        "IBAN агенції": k["iban"]} for k in contracts]), hide_index=True, use_container_width=True)
+    st.caption(used_by("ext:contracts") + " — чинність договору, винагорода = ставка × витрати (a10), "
+               "IBAN рахунку = IBAN договору (i7).")
+
+    c = st.columns(2)
+    with c[0]:
+        st.subheader("ERP · медіаплан")
+        st.dataframe(pd.DataFrame([{"Період": m["period"], "Майданчик": PLATFORMS.get(m["platform"], m["platform"]),
+                                    "Бюджет": f"{money(m['budget'])} {m['currency']}"}
+                                   for m in src.all("SELECT * FROM mediaplan ORDER BY platform")]),
+                     hide_index=True, use_container_width=True)
+        st.caption(used_by("ext:mediaplan") + " — витрати ≤ бюджет + 5 %.")
+    with c[1]:
+        st.subheader("CRM · реєстрації клієнтів")
+        st.dataframe(pd.DataFrame([{"Канал CRM": r["channel"], "Майданчик (utm_source)": r["utm_source"],
+                                    "Період": r["period"], "Реєстрацій": r["n"]} for r in src.all(
+            "SELECT channel, utm_source, substr(registered_at,1,7) AS period, COUNT(*) AS n "
+            "FROM crm_registrations GROUP BY 1, 2, 3 ORDER BY 1, 2")]), hide_index=True, use_container_width=True)
+        st.caption(used_by("ext:crm") + " — реєстрації майданчика ≈ CRM, допустима розбіжність 25 %.")
+
+    c = st.columns(2)
+    with c[0]:
+        st.subheader("НБУ · офіційний курс")
+        st.dataframe(pd.DataFrame([{"Валюта": r["currency"], "Курс, грн": r["rate"],
+                                    "Період": f"{r['first']} — {r['last']}"} for r in src.all(
+            "SELECT currency, rate, MIN(date) AS first, MAX(date) AS last FROM fx_rates GROUP BY 1, 2")]),
+            hide_index=True, use_container_width=True)
+        st.caption(used_by("ext:fx") + " — перерахунок валюти звіту в гривні акта.")
+    with c[1]:
+        st.subheader("ERP · довідник контрагентів")
+        company = src.one("SELECT * FROM company LIMIT 1")
+        st.dataframe(pd.DataFrame(
+            ([{"Хто": "замовник (ми)", "Назва": company["name"], "ЄДРПОУ": company["edrpou"]}] if company else [])
+            + [{"Хто": "контрагент", "Назва": p["name"], "ЄДРПОУ": p["edrpou"]}
+               for p in src.all("SELECT * FROM counterparties")]), hide_index=True, use_container_width=True)
+        st.caption(used_by("ext:counterparties") + ", " + ", ".join(rules_using("ext:company"))
+                   + " — виконавець відомий, замовник — саме ми.")
+
+    st.subheader("ERP · реєстр актів і рахунків")
+    reg = src.all("SELECT * FROM registry ORDER BY updated_at")
+    if reg:
+        st.dataframe(pd.DataFrame([{"Документ": r["doc_number"], "Тип": DOC_TYPE_UA[DocType(r["doc_type"])],
+                                    "Майданчик": PLATFORMS.get(r["platform"] or "", r["platform"] or "—"),
+                                    "Сума з ПДВ": money(r["total_with_vat"]) if r["total_with_vat"] else "—",
+                                    "Підстава": r["basis_act"] or "", "Статус": decision_label(
+                                        Decision(r["status"]), DocType(r["doc_type"])) if r["status"] else "—"}
+                                   for r in reg]), hide_index=True, use_container_width=True)
+    else:
+        st.info("Реєстр поки порожній — він наповнюється перевіреними актами й рахунками.")
+    st.caption(used_by("ext:registry") + " — акт не подано двічі, рахунок відповідає затвердженому акту, не оплачено двічі.")
 
 
 # ----------------------------------------------------------------------------- документи
@@ -125,6 +205,14 @@ def rule_graph_dot(e: ReportEntity) -> str:
     return "\n".join(lines)
 
 
+def show(v: object) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float):
+        return money(v)
+    return str(v)
+
+
 def details(entities: list[ReportEntity]) -> None:
     if not entities:
         st.info("Документів ще немає.")
@@ -157,8 +245,10 @@ def details(entities: list[ReportEntity]) -> None:
 
     st.markdown("**Граф правил G = (F, D, C, W)** — 🟩 виконано · 🟥 критичне порушення · 🟨 попередження · ⬜ пропущено")
     st.graphviz_chart(rule_graph_dot(e), use_container_width=True)
-    st.dataframe(pd.DataFrame([{"ID": r.rule_id, "Правило": r.name, "Тип": r.category,
+    st.dataframe(pd.DataFrame([{"ID": r.rule_id, "Правило": r.name,
                                 "Результат": "—" if r.skipped else ("✓" if r.passed else "✗"),
+                                "У документі": show(r.actual), "Очікується": show(r.expected),
+                                "Джерело": sources_of(r.inputs), "Формула": r.formula,
                                 "Деталі": r.message} for r in e.dag.results]),
                  hide_index=True, use_container_width=True)
 
@@ -191,7 +281,7 @@ def costs(entities: list[ReportEntity]) -> None:
 
 st.title("Нейро-символьна верифікація звітності")
 st.caption("Прототип на реальних моделях · каскад " + " → ".join(t.title for t in TIERS.values()))
-view = st.radio("Розділ", ["Огляд", "Документи", "Деталі документа", "Витрати на ШІ"], horizontal=True,
+view = st.radio("Розділ", ["Огляд", "Зовнішні джерела", "Документи", "Деталі документа", "Витрати на ШІ"], horizontal=True,
                 label_visibility="collapsed")
 
 
@@ -201,6 +291,8 @@ def live() -> None:
     if view == "Огляд":
         overview(src, rows)
         documents(rows[:5])
+    elif view == "Зовнішні джерела":
+        external_sources(src)
     elif view == "Документи":
         documents(rows)
     elif view == "Деталі документа":

@@ -437,3 +437,25 @@ class GraphVerificationSystem:
         tw = sum(r.weight for r in active) or 1.0
         fw = sum(r.weight for r in active if not r.passed)
         return round(100.0 * s_mean * max(0.0, 1 - fw / tw), 2)
+
+
+# ---------------------------------------------------------------- зовнішні джерела (вершини ext:* графа)
+EXTERNAL_SOURCES: dict[str, str] = {
+    "ext:contracts": "ERP · договір з агенцією",
+    "ext:counterparties": "ERP · довідник контрагентів",
+    "ext:company": "ERP · реквізити компанії",
+    "ext:mediaplan": "ERP · медіаплан",
+    "ext:registry": "ERP · реєстр актів і рахунків",
+    "ext:fx": "НБУ · офіційний курс",
+    "ext:crm": "CRM · реєстрації",
+    "ext:platform_reports": "звіт майданчика (уже перевірений)",
+}
+
+
+def rules_using(ext: str) -> list[str]:
+    """ID правил усіх типів документів, які беруть дані з цього зовнішнього джерела."""
+    return [r.rule_id for make in RULESETS.values() for r in make() if ext in r.inputs]
+
+
+def sources_of(inputs: list[str]) -> str:
+    return ", ".join(EXTERNAL_SOURCES[i] for i in inputs if i in EXTERNAL_SOURCES) or "сам документ"

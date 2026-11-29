@@ -431,3 +431,12 @@ def test_media_plan_limit_uses_hryvnia_amount_for_hryvnia_platform(env):
                                   fx_rate=None)]})   # вигадана «сума у валюті»
     act, _ = process_file(CascadeRoutingSystem(llm, src), docs["act_google"], tmp / "out")
     assert act.decision == Decision.APPROVED, [r.message for r in act.dag.warnings]
+
+
+def test_every_external_source_is_named_and_mapped_to_its_rules():
+    from verifier.rules import EXTERNAL_SOURCES, rules_using
+    assert "a10" in rules_using("ext:contracts") and "i7" in rules_using("ext:contracts")
+    assert "r5" in rules_using("ext:crm")
+    for ext in ["ext:contracts", "ext:crm", "ext:mediaplan", "ext:fx", "ext:registry", "ext:platform_reports",
+                "ext:counterparties", "ext:company"]:
+        assert ext in EXTERNAL_SOURCES and rules_using(ext), ext

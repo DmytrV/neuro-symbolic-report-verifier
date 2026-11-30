@@ -93,7 +93,7 @@ def overview(src: Sources, rows: list[dict]) -> None:
             "Акт агенції": (f"{act['doc_number']} · {decision_label(Decision(act['status']), DocType.ACT)}"
                             if act else "ще не надходив"),
         })
-    st.dataframe(pd.DataFrame(table), hide_index=True, use_container_width=True)
+    st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch")
 
 
 # ----------------------------------------------------------------------------- зовнішні джерела
@@ -111,7 +111,7 @@ def external_sources(src: Sources) -> None:
     st.dataframe(pd.DataFrame([{
         "Договір": k["number"], "Агенція": k["agency"], "ЄДРПОУ": k["counterparty_edrpou"], "Предмет": k["subject"],
         "Діє": f"{k['valid_from']} — {k['valid_to']}", "Винагорода агенції": pct(k["agency_fee_rate"]),
-        "IBAN агенції": k["iban"]} for k in contracts]), hide_index=True, use_container_width=True)
+        "IBAN агенції": k["iban"]} for k in contracts]), hide_index=True, width="stretch")
     st.caption(used_by("ext:contracts") + " — чинність договору, винагорода = ставка × витрати (a10), "
                "IBAN рахунку = IBAN договору (i7).")
 
@@ -121,14 +121,14 @@ def external_sources(src: Sources) -> None:
         st.dataframe(pd.DataFrame([{"Період": m["period"], "Майданчик": PLATFORMS.get(m["platform"], m["platform"]),
                                     "Бюджет": f"{money(m['budget'])} {m['currency']}"}
                                    for m in src.all("SELECT * FROM mediaplan ORDER BY platform")]),
-                     hide_index=True, use_container_width=True)
+                     hide_index=True, width="stretch")
         st.caption(used_by("ext:mediaplan") + " — витрати ≤ бюджет + 5 %.")
     with c[1]:
         st.subheader("CRM · реєстрації клієнтів")
         st.dataframe(pd.DataFrame([{"Канал CRM": r["channel"], "Майданчик (utm_source)": r["utm_source"],
                                     "Період": r["period"], "Реєстрацій": r["n"]} for r in src.all(
             "SELECT channel, utm_source, substr(registered_at,1,7) AS period, COUNT(*) AS n "
-            "FROM crm_registrations GROUP BY 1, 2, 3 ORDER BY 1, 2")]), hide_index=True, use_container_width=True)
+            "FROM crm_registrations GROUP BY 1, 2, 3 ORDER BY 1, 2")]), hide_index=True, width="stretch")
         st.caption(used_by("ext:crm") + " — реєстрації майданчика ≈ CRM, допустима розбіжність 25 %.")
 
     c = st.columns(2)
@@ -137,7 +137,7 @@ def external_sources(src: Sources) -> None:
         st.dataframe(pd.DataFrame([{"Валюта": r["currency"], "Курс, грн": money(r["rate"]),
                                     "Період": f"{r['first']} — {r['last']}"} for r in src.all(
             "SELECT currency, rate, MIN(date) AS first, MAX(date) AS last FROM fx_rates GROUP BY 1, 2")]),
-            hide_index=True, use_container_width=True)
+            hide_index=True, width="stretch")
         st.caption(used_by("ext:fx") + " — перерахунок валюти звіту в гривні акта.")
     with c[1]:
         st.subheader("ERP · довідник контрагентів")
@@ -145,7 +145,7 @@ def external_sources(src: Sources) -> None:
         st.dataframe(pd.DataFrame(
             ([{"Хто": "замовник (ми)", "Назва": company["name"], "ЄДРПОУ": company["edrpou"]}] if company else [])
             + [{"Хто": "контрагент", "Назва": p["name"], "ЄДРПОУ": p["edrpou"]}
-               for p in src.all("SELECT * FROM counterparties")]), hide_index=True, use_container_width=True)
+               for p in src.all("SELECT * FROM counterparties")]), hide_index=True, width="stretch")
         st.caption(used_by("ext:counterparties") + ", " + ", ".join(rules_using("ext:company"))
                    + " — виконавець відомий, замовник — саме ми.")
 
@@ -157,7 +157,7 @@ def external_sources(src: Sources) -> None:
                                     "Сума з ПДВ": money(r["total_with_vat"]) if r["total_with_vat"] else "—",
                                     "Підстава": r["basis_act"] or "", "Статус": decision_label(
                                         Decision(r["status"]), DocType(r["doc_type"])) if r["status"] else "—"}
-                                   for r in reg]), hide_index=True, use_container_width=True)
+                                   for r in reg]), hide_index=True, width="stretch")
     else:
         st.info("Реєстр поки порожній — він наповнюється перевіреними актами й рахунками.")
     st.caption(used_by("ext:registry") + " — акт не подано двічі, рахунок відповідає затвердженому акту, не оплачено двічі.")
@@ -179,7 +179,7 @@ def documents(rows: list[dict]) -> None:
         "Час, с": r["seconds"],
         "Підсумок": r["summary"],
     } for r in rows])
-    st.dataframe(df, hide_index=True, use_container_width=True,
+    st.dataframe(df, hide_index=True, width="stretch",
                  column_config={"Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100,
                                                                          format="%.1f"),
                                 "Вартість, $": st.column_config.NumberColumn(format="%.5f")})
@@ -241,21 +241,21 @@ def details(entities: list[ReportEntity]) -> None:
     fig.add_vline(x=TAU_LOW, line_dash="dash", line_color=RED)
     fig.update_layout(height=max(260, 24 * len(fields)), margin={"l": 10, "r": 10, "t": 10, "b": 10},
                       xaxis={"range": [0, 1.01], "title": "S_conf"}, yaxis={"autorange": "reversed"})
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     st.markdown("**Граф правил G = (F, D, C, W)** — 🟩 виконано · 🟥 критичне порушення · 🟨 попередження · ⬜ пропущено")
-    st.graphviz_chart(rule_graph_dot(e), use_container_width=True)
+    st.graphviz_chart(rule_graph_dot(e), width="stretch")
     st.dataframe(pd.DataFrame([{"ID": r.rule_id, "Правило": r.name,
                                 "Результат": "—" if r.skipped else ("✓" if r.passed else "✗"),
                                 "У документі": show(r.actual), "Очікується": show(r.expected),
                                 "Джерело": sources_of(r.inputs), "Формула": r.formula,
                                 "Деталі": r.message} for r in e.dag.results]),
-                 hide_index=True, use_container_width=True)
+                 hide_index=True, width="stretch")
 
     st.markdown(f"**Журнал аудиту** — {len(e.audit)} записів, кожен зчеплений з попереднім через SHA-256")
     st.dataframe(pd.DataFrame([{"#": a.seq, "Час": a.ts[11:23], "Подія": EVENT_UA.get(a.event, a.event), "Хто": a.actor,
                                 "prev_hash": a.prev_hash[:16] + "…", "hash": a.hash[:16] + "…"} for a in e.audit]),
-                 hide_index=True, use_container_width=True, height=280)
+                 hide_index=True, width="stretch", height=280)
 
 
 # ----------------------------------------------------------------------------- витрати
@@ -271,11 +271,11 @@ def costs(entities: list[ReportEntity]) -> None:
     fig = go.Figure(go.Bar(x=agg["Tier"], y=agg["вартість"], marker_color=[TIER_COLORS[t] for t in agg["tier"]],
                            text=[f"${v:.4f}" for v in agg["вартість"]], textposition="outside"))
     fig.update_layout(title="Вартість по рівнях каскаду, $", height=330, margin={"l": 10, "r": 10, "t": 40, "b": 10})
-    c[0].plotly_chart(fig, use_container_width=True)
+    c[0].plotly_chart(fig, width="stretch")
     fig2 = go.Figure(go.Pie(labels=agg["Tier"], values=agg["викликів"], hole=0.55,
                             marker_colors=[TIER_COLORS[t] for t in agg["tier"]]))
     fig2.update_layout(title="Скільки викликів на кожному рівні", height=330, margin={"l": 10, "r": 10, "t": 40, "b": 10})
-    c[1].plotly_chart(fig2, use_container_width=True)
+    c[1].plotly_chart(fig2, width="stretch")
     st.caption("Дорога модель вмикається лише там, де дешева засумнівалася або порушено правило — звідси економія каскаду.")
 
 
